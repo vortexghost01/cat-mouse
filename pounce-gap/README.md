@@ -17,9 +17,10 @@ On iPhone or iPad, open that address in Safari, tap Share, then **Add to Home Sc
 - Swipe to hop one tile. Tap the board to hop forward.
 - On iPhone, hops and button taps play a haptic tick. Android uses vibration.
 - Play uses a closer chase camera with a narrower field of view, looking forward from behind the mouse.
-- The run happens inside a house: wood floors, hallway rugs, spills, toy trains, furniture, and wallpapered walls.
+- The run happens inside the house, crossing rooms rather than streets.
+- Sofas and tables block a lane, cushions bridge the gaps between furniture, and a toy train can cross the floor.
 - Pause with the **II** button. Sound can be muted with the note button.
-- Hallways have toy cars, spills have floating books, tracks have toy trains, and floors can have chairs or plants.
+- Open floor can have chairs or plants. Weave through the furniture and stay on the cushions.
 - Score is how far forward the mouse gets. Best score is stored in the browser.
 - Stall too long and the cat catches up.
 

@@ -398,30 +398,34 @@ function makeTree(variant) {
   return g;
 }
 
-function makeCar(style, width) {
+function makeFurniture(width, hue) {
   const g = new THREE.Group();
-  const w = Math.max(1.05, width * 0.92);
-  addBox(g, style.body, w, 0.28, 0.52, 0, 0.28, 0, { rough: 0.32, metal: 0.18 });
-  addBox(g, style.roof, w * (style.kind === "van" ? 0.72 : 0.5), 0.22, 0.46, style.kind === "van" ? -0.04 : -0.06, 0.5, 0, { rough: 0.28, metal: 0.12 });
-  addBox(g, 0x7dd3fc, w * 0.28, 0.14, 0.44, w * 0.12, 0.5, 0, { rough: 0.12, metal: 0.35, trans: true, opacity: 0.85 });
-  addBox(g, 0xfff9c4, 0.08, 0.08, 0.12, w * 0.48, 0.28, -0.16, { emissive: 0xfff4b0, eInt: 0.7, cast: false });
-  addBox(g, 0xfff9c4, 0.08, 0.08, 0.12, w * 0.48, 0.28, 0.16, { emissive: 0xfff4b0, eInt: 0.7, cast: false });
-  addBox(g, 0xff2e4c, 0.06, 0.08, 0.12, -w * 0.48, 0.28, -0.16, { emissive: 0xff2e4c, eInt: 0.55, cast: false });
-  addBox(g, 0xff2e4c, 0.06, 0.08, 0.12, -w * 0.48, 0.28, 0.16, { emissive: 0xff2e4c, eInt: 0.55, cast: false });
-  if (style.kind === "taxi") addBox(g, 0xfff8dc, 0.16, 0.07, 0.12, 0, 0.64, 0, { emissive: 0xfff1a8, eInt: 0.35 });
-  for (const [x, z] of [[-w * 0.3, -0.26], [-w * 0.3, 0.26], [w * 0.3, -0.26], [w * 0.3, 0.26]]) {
-    const wheel = addCyl(g, 0x141722, 0.09, 0.08, x, 0.1, z, { rough: 0.7 });
-    wheel.rotation.x = Math.PI / 2;
+  const w = Math.max(0.82, width * 0.92);
+  const fabric = [0xc45c4a, 0x3f6f8f, 0xd4a24a, 0x6b8f71][hue % 4];
+  if (width < 1.4) {
+    const top = new THREE.Mesh(geos.box, new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.62 }));
+    top.scale.set(w, 0.08, 0.62);
+    top.position.set(0, 0.42, 0);
+    top.castShadow = true;
+    g.add(top);
+    for (const [x, z] of [[-w * 0.32, -0.2], [w * 0.32, -0.2], [-w * 0.32, 0.2], [w * 0.32, 0.2]]) {
+      addBox(g, 0x8a4e24, 0.07, 0.4, 0.07, x, 0.2, z);
+    }
+  } else {
+    addBox(g, fabric, w, 0.28, 0.62, 0, 0.28, 0, { rough: 0.78 });
+    addBox(g, fabric, w, 0.32, 0.16, 0, 0.52, -0.24, { rough: 0.78 });
+    addBox(g, 0xf4efe6, w * 0.42, 0.1, 0.28, -w * 0.18, 0.46, 0.02, { rough: 0.8 });
+    addBox(g, 0x6b4428, 0.08, 0.12, 0.08, -w * 0.38, 0.08, 0.2);
+    addBox(g, 0x6b4428, 0.08, 0.12, 0.08, w * 0.38, 0.08, 0.2);
   }
   return g;
 }
 
-function makeLog(width) {
+function makeCushion(width) {
   const g = new THREE.Group();
-  const cover = width > 2.3 ? 0x3d6ea8 : 0xc44536;
-  addBox(g, cover, width * 0.9, 0.1, 0.42, 0, 0.1, 0, { rough: 0.55 });
-  addBox(g, 0xf7f1e4, width * 0.82, 0.06, 0.36, 0, 0.16, 0, { rough: 0.7 });
-  addBox(g, 0xfff8ea, 0.04, 0.08, 0.38, width * 0.4, 0.12, 0, { rough: 0.6 });
+  const fabric = width > 1.8 ? 0xd7a15a : 0xc96b5a;
+  addBox(g, fabric, width * 0.88, 0.16, 0.62, 0, 0.16, 0, { rough: 0.82 });
+  addBox(g, 0xf6efe4, width * 0.7, 0.04, 0.46, 0, 0.25, 0, { rough: 0.86 });
   return g;
 }
 
@@ -509,16 +513,16 @@ function buildLaneView(row, lane) {
       material = onBoard ? ((row + col) % 2 === 0 ? surfaceMats.grass : surfaceMats.grassAlt) : surfaceMats.grassEdge;
       h = 0.18;
     } else if (kind === LANES.ROAD) {
-      material = onBoard ? surfaceMats.road : surfaceMats.roadEdge;
-      h = 0.12;
+      material = onBoard ? surfaceMats.grass : surfaceMats.grassEdge;
+      h = 0.18;
     } else if (kind === LANES.WATER) {
-      material = onBoard ? surfaceMats.water : surfaceMats.waterEdge;
-      h = 0.08;
+      material = onBoard ? surfaceMats.waterEdge : surfaceMats.grassEdge;
+      h = 0.06;
     } else {
       material = onBoard ? surfaceMats.rail : surfaceMats.railEdge;
       h = 0.14;
     }
-    const y = kind === LANES.WATER ? -0.04 : h / 2;
+    const y = kind === LANES.WATER ? -0.08 : h / 2;
     const tile = new THREE.Mesh(geos.box, material);
     tile.scale.set(0.98, h, 0.98);
     tile.position.set(worldX(col), y, 0);
@@ -526,14 +530,11 @@ function buildLaneView(row, lane) {
     group.add(tile);
   }
 
-  if (kind === LANES.GRASS || kind === LANES.WATER) {
-    addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, -0.56, 0.09, 0, { cast: false });
-    addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, COLS - 0.44, 0.09, 0, { cast: false });
-  }
+  addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, -0.56, 0.09, 0, { cast: false });
+  addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, COLS - 0.44, 0.09, 0, { cast: false });
 
-  if (kind === LANES.ROAD) {
-    addBox(group, 0xf0d7b0, 0.05, 0.02, 0.9, 0.08, 0.13, 0, { cast: false });
-    addBox(group, 0xf0d7b0, 0.05, 0.02, 0.9, COLS - 1.08, 0.13, 0, { cast: false });
+  if (kind === LANES.WATER) {
+    addBox(group, 0x3a2a22, COLS - 0.2, 0.04, 0.86, CENTER_X, -0.12, 0, { cast: false, rough: 0.9 });
   }
 
   if (kind === LANES.RAIL) {
@@ -570,16 +571,18 @@ function buildLaneView(row, lane) {
 
   if (kind === LANES.ROAD) {
     group.userData.cars = lane.items.map((item) => {
-      const car = makeCar(CAR_STYLES[item.hue % CAR_STYLES.length], item.w);
-      actors.add(car);
-      return car;
+      const piece = makeFurniture(item.w, item.hue);
+      piece.position.set(item.col + item.w / 2 - 0.5, 0.18, 0);
+      actors.add(piece);
+      return piece;
     });
   }
   if (kind === LANES.WATER) {
     group.userData.logs = lane.items.map((item) => {
-      const log = makeLog(item.w);
-      actors.add(log);
-      return log;
+      const cushion = makeCushion(item.w);
+      cushion.position.set(item.col + item.w / 2 - 0.5, 0.02, 0);
+      actors.add(cushion);
+      return cushion;
     });
   }
   if (kind === LANES.RAIL) {
@@ -596,14 +599,12 @@ function buildLaneView(row, lane) {
     group.userData.trainCars = cars;
   }
 
-  if (hash2(row, 11) > 0.35) {
-    const left = makeBuilding(row, -1);
-    left.position.set(-1.7, 0, 0);
-    group.add(left);
-    const right = makeBuilding(row, 1);
-    right.position.set(COLS + 0.7, 0, 0);
-    group.add(right);
-  }
+  const left = makeBuilding(row, -1);
+  left.position.set(-1.55, 0, 0);
+  group.add(left);
+  const right = makeBuilding(row, 1);
+  right.position.set(COLS + 0.55, 0, 0);
+  group.add(right);
 
   scene.add(group);
   return group;
@@ -654,19 +655,16 @@ function syncLaneViews() {
 function updateLaneView(view, lane, row) {
   if (lane.kind === LANES.ROAD && view.userData.cars) {
     lane.items.forEach((item, i) => {
-      const car = view.userData.cars[i];
-      if (!car) return;
-      car.position.set(item.col + item.w / 2 - 0.5, 0.02, 0);
-      car.rotation.y = lane.dir > 0 ? 0 : Math.PI;
-      car.position.y = 0.02 + Math.sin(state.time * 18 + item.col * 2.7) * 0.012;
+      const piece = view.userData.cars[i];
+      if (!piece) return;
+      piece.position.set(item.col + item.w / 2 - 0.5, 0.18, 0);
     });
   }
   if (lane.kind === LANES.WATER && view.userData.logs) {
     lane.items.forEach((item, i) => {
-      const log = view.userData.logs[i];
-      if (!log) return;
-      const bob = Math.sin(state.time * 4.2 + item.col * 2 + row) * 0.025;
-      log.position.set(item.col + item.w / 2 - 0.5, 0.04 + bob, 0);
+      const cushion = view.userData.logs[i];
+      if (!cushion) return;
+      cushion.position.set(item.col + item.w / 2 - 0.5, 0.02, 0);
     });
   }
   if (lane.kind === LANES.RAIL) {
@@ -699,7 +697,7 @@ function syncActors() {
     const p = mouseDrawPos();
     const hop = p.hop * 0.38;
     const idle = state.mouse.hopT >= 1 ? Math.sin(state.time * 6.5) * 0.02 : 0;
-    mouseRig.root.position.set(worldX(p.col), laneTop(laneAt(Math.round(p.row))?.kind) + hop + idle, worldZ(p.row));
+    mouseRig.root.position.set(worldX(p.col), standY(p.row, p.col) + hop + idle, worldZ(p.row));
     mouseRig.root.rotation.y = state.mouse.facing < 0 ? Math.PI : 0;
     const stretch = 1 + p.hop * 0.12;
     mouseRig.body.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
@@ -709,7 +707,7 @@ function syncActors() {
     const p = catDrawPos();
     const hop = p.hop * 0.32;
     const idle = state.cat.hopT >= 1 ? Math.sin(state.time * 5.2) * 0.018 : 0;
-    catRig.root.position.set(worldX(p.col), laneTop(laneAt(Math.round(p.row))?.kind || LANES.GRASS) + hop + idle, worldZ(p.row));
+    catRig.root.position.set(worldX(p.col), standY(p.row, p.col) + hop + idle, worldZ(p.row));
     catRig.root.rotation.y = state.cat.facing < 0 ? Math.PI : 0;
     const stretch = 1 + p.hop * 0.1;
     catRig.body.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
@@ -887,24 +885,23 @@ function makeLane(row, kind) {
       lane.trees = [...blocked];
     }
   } else if (kind === LANES.ROAD) {
-    lane.speed = rand(1.4, 2.6) + Math.min(row, 40) * 0.025;
-    const n = row < 6 ? 2 : randInt(2, 3);
-    const gap = COLS / n;
-    for (let i = 0; i < n; i++) {
-      lane.items.push({
-        col: i * gap + rand(0, 0.6),
-        w: rand(1.15, 1.55),
-        hue: randInt(0, 4),
-      });
+    const open = randInt(1, COLS - 2);
+    for (let col = 0; col < COLS; ) {
+      if (col === open || Math.random() < 0.28) {
+        col += 1;
+        continue;
+      }
+      const w = col < COLS - 1 && col + 1 !== open && Math.random() < 0.45 ? 2 : 1;
+      lane.items.push({ col, w, hue: randInt(0, 3) });
+      col += w;
     }
   } else if (kind === LANES.WATER) {
-    lane.speed = rand(0.9, 1.7) + Math.min(row, 40) * 0.015;
-    const n = randInt(2, 3);
+    const n = 3;
     const gap = COLS / n;
     for (let i = 0; i < n; i++) {
       lane.items.push({
-        col: i * gap + rand(0, 0.25),
-        w: rand(2.0, 2.7),
+        col: i * gap + 0.35,
+        w: 1.55,
       });
     }
   } else if (kind === LANES.RAIL) {
@@ -915,15 +912,15 @@ function makeLane(row, kind) {
 
 function pickKind(row) {
   if (row <= 4) return LANES.GRASS;
-  if (row <= 6) return Math.random() < 0.35 ? LANES.GRASS : LANES.ROAD;
+  if (row <= 6) return Math.random() < 0.45 ? LANES.GRASS : LANES.ROAD;
   const prev = state.lanes.get(row - 1)?.kind;
   const roll = Math.random();
-  if (prev === LANES.ROAD && roll < 0.4) return LANES.ROAD;
-  if (prev === LANES.WATER && roll < 0.3) return LANES.WATER;
-  if (prev === LANES.RAIL) return LANES.GRASS;
-  if (roll < 0.34) return LANES.GRASS;
-  if (roll < 0.68) return LANES.ROAD;
-  if (roll < 0.88) return LANES.WATER;
+  if (prev === LANES.ROAD && roll < 0.35) return LANES.ROAD;
+  if (prev === LANES.WATER && roll < 0.25) return LANES.WATER;
+  if (prev === LANES.RAIL || prev === LANES.WATER) return LANES.GRASS;
+  if (roll < 0.4) return LANES.GRASS;
+  if (roll < 0.7) return LANES.ROAD;
+  if (roll < 0.86) return LANES.WATER;
   return LANES.RAIL;
 }
 
@@ -981,7 +978,11 @@ function blocked(col, row) {
   if (col < 0 || col >= COLS) return true;
   const lane = state.lanes.get(row);
   if (!lane) return false;
-  return lane.kind === LANES.GRASS && lane.trees.includes(col);
+  if (lane.kind === LANES.GRASS && lane.trees.includes(col)) return true;
+  if (lane.kind === LANES.ROAD) {
+    return lane.items.some((item) => col >= item.col && col < item.col + item.w);
+  }
+  return false;
 }
 
 function queueHop(dc, dr) {
@@ -1006,8 +1007,8 @@ function tryStartHop() {
   }
   const prevLane = laneAt(m.row);
   if (prevLane && prevLane.kind === LANES.WATER) {
-    spawnSplash(visualCol, m.row, 6);
-    sfx("splash");
+    spawnPuff(visualCol, m.row, 5, 0xf4efe6);
+    sfx("hop");
   } else {
     spawnPuff(visualCol, m.row, 5, 0xf7f3e8);
     sfx("hop");
@@ -1048,6 +1049,12 @@ function laneAt(row) {
   return state.lanes.get(Math.round(row));
 }
 
+function standY(row, col) {
+  const lane = laneAt(row);
+  if (lane && lane.kind === LANES.WATER && onLog(lane, col)) return 0.28;
+  return laneTop(lane?.kind);
+}
+
 function onLog(lane, col) {
   return lane.items.some((item) => col + 0.5 > item.col - 0.18 && col + 0.5 < item.col + item.w + 0.18);
 }
@@ -1059,12 +1066,6 @@ function wrapItem(item, lane) {
 }
 
 function updateLane(lane, dt) {
-  if (lane.kind === LANES.ROAD || lane.kind === LANES.WATER) {
-    for (const item of lane.items) {
-      item.col += lane.dir * lane.speed * dt;
-      wrapItem(item, lane);
-    }
-  }
   if (lane.kind === LANES.RAIL) {
     if (lane.trainActive) {
       lane.trainX += lane.dir * 14 * dt;
@@ -1102,7 +1103,7 @@ function catDrawPos() {
   };
 }
 
-function rideWater(dt) {
+function rideWater() {
   const m = state.mouse;
   if (m.hopT < 1) return;
   const lane = laneAt(m.row);
@@ -1110,15 +1111,8 @@ function rideWater(dt) {
     m.ride = 0;
     return;
   }
-  const pos = m.col + m.ride;
-  if (!onLog(lane, pos)) {
-    die("The mouse slipped into the spill.");
-    return;
-  }
-  m.ride += lane.dir * lane.speed * dt;
-  const worldCol = m.col + m.ride;
-  if (worldCol < -0.4 || worldCol > COLS - 0.6) {
-    die("The current carried the mouse away.");
+  if (!onLog(lane, m.col + m.ride)) {
+    die("The mouse fell into the gap between the furniture.");
   }
 }
 
@@ -1127,14 +1121,6 @@ function checkHazards() {
   const pos = mouseDrawPos();
   const lane = laneAt(Math.round(pos.row));
   if (!lane) return;
-  if (lane.kind === LANES.ROAD) {
-    for (const car of lane.items) {
-      if (pos.col + 0.5 > car.col + 0.08 && pos.col + 0.5 < car.col + car.w - 0.08) {
-        die("A toy car hit the mouse.");
-        return;
-      }
-    }
-  }
   if (lane.kind === LANES.RAIL && lane.trainActive) {
     const tx = lane.trainX;
     if (pos.col + 0.4 > tx && pos.col < tx + 4.2) {
@@ -1146,7 +1132,7 @@ function checkHazards() {
     const here = laneAt(m.row);
     if (here && here.kind === LANES.WATER) {
       const col = m.col + m.ride;
-      if (!onLog(here, col)) die("The mouse slipped into the spill.");
+      if (!onLog(here, col)) die("The mouse fell into the gap between the furniture.");
     }
   }
 }
@@ -1196,7 +1182,7 @@ function die(reason) {
   state.reason = reason;
   state.shake = 10;
   state.paused = false;
-  const isWater = typeof reason === "string" && (reason.includes("spill") || reason.includes("stream") || reason.includes("current"));
+  const isWater = typeof reason === "string" && (reason.includes("gap") || reason.includes("spill") || reason.includes("stream") || reason.includes("current"));
   spawnBurst(isWater);
   sfx(isWater ? "splash" : "die");
   haptic("die");
@@ -1344,7 +1330,7 @@ function update(dt) {
     }
   }
 
-  rideWater(dt);
+  rideWater();
   state.stall += dt;
   checkHazards();
   if (state.mode === "play") updateCat(dt);
