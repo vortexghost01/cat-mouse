@@ -13,7 +13,6 @@ const overReasonEl = document.getElementById("over-reason");
 const chaseFill = document.getElementById("chase-fill");
 const chaseMeter = document.getElementById("chase-meter");
 const dangerVignette = document.getElementById("danger-vignette");
-const camBtn = document.getElementById("btn-cam");
 const pauseScreen = document.getElementById("pause-screen");
 const touchLayer = document.getElementById("touch-layer");
 const hapticDrag = document.getElementById("haptic-drag");
@@ -21,7 +20,6 @@ const muteBtn = document.getElementById("btn-mute");
 const pauseBtn = document.getElementById("btn-pause");
 
 const BEST_KEY = "pounce-gap-best";
-const CAM_KEY = "pounce-gap-cam";
 const MUTE_KEY = "pounce-gap-mute";
 const COLS = 9;
 const START_ROW = 0;
@@ -49,7 +47,6 @@ const TRAIN_ACCENTS = [0x00d4ff, 0xff6b2b, 0x22c55e, 0xa855f7];
 
 let viewW = 0;
 let viewH = 0;
-let camMode = localStorage.getItem(CAM_KEY) === "chase" ? "chase" : "iso";
 let muted = localStorage.getItem(MUTE_KEY) === "1";
 let audioCtx = null;
 const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
@@ -642,12 +639,9 @@ function updateCamera(dt) {
       camTarget.z + 7.2 - Math.cos(orbit) * 1.2
     );
     lookTarget.set(camTarget.x, 0.7, camTarget.z - 1.4);
-  } else if (camMode === "chase") {
+  } else {
     camPos.set(camTarget.x + 0.2, 8.1, camTarget.z + 11.2);
     lookTarget.set(camTarget.x, 0.45, camTarget.z - 0.6);
-  } else {
-    camPos.set(camTarget.x + 6.4, 9.2, camTarget.z + 8.0);
-    lookTarget.set(camTarget.x - 0.15, 0.4, camTarget.z - 0.5);
   }
 
   if (state.shake > 0) {
@@ -719,7 +713,6 @@ function setMuted(next) {
 }
 
 function setPlayChrome(visible) {
-  if (camBtn) camBtn.classList.toggle("hidden", !visible);
   if (touchLayer) touchLayer.classList.toggle("hidden", !visible);
   if (pauseBtn) pauseBtn.classList.toggle("hidden", !visible);
 }
@@ -740,16 +733,6 @@ function resumeGame() {
   hud.classList.remove("hidden");
   setPlayChrome(true);
   last = performance.now();
-}
-
-function setCamMode(mode) {
-  camMode = mode;
-  localStorage.setItem(CAM_KEY, camMode);
-  if (camBtn) camBtn.textContent = camMode === "chase" ? "CAM: CHASE" : "CAM: 3/4";
-}
-
-function toggleCam() {
-  setCamMode(camMode === "iso" ? "chase" : "iso");
 }
 
 function makeLane(row, kind) {
@@ -1277,7 +1260,6 @@ function showTitle() {
   pauseScreen.classList.add("hidden");
   hud.classList.add("hidden");
   setPlayChrome(false);
-  if (camBtn) camBtn.classList.remove("hidden");
   updateHud();
 }
 
@@ -1300,7 +1282,6 @@ function showOver() {
   updateHud();
   hud.classList.add("hidden");
   setPlayChrome(false);
-  if (camBtn) camBtn.classList.remove("hidden");
   overScreen.classList.remove("hidden");
 }
 
@@ -1348,11 +1329,6 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" || e.key === "p" || e.key === "P") {
     if (state.paused) resumeGame();
     else pauseGame();
-    e.preventDefault();
-    return;
-  }
-  if (e.key === "c" || e.key === "C") {
-    toggleCam();
     e.preventDefault();
     return;
   }
@@ -1533,7 +1509,6 @@ onControlClick(document.getElementById("btn-menu"), () => {
   resetRun();
   showTitle();
 });
-onControlClick(camBtn, toggleCam);
 onControlClick(pauseBtn, pauseGame);
 onControlClick(muteBtn, () => setMuted(!muted));
 
@@ -1543,7 +1518,6 @@ onControlClick(muteBtn, () => setMuted(!muted));
   "btn-resume",
   "btn-pause-menu",
   "btn-menu",
-  "btn-cam",
   "btn-pause",
   "btn-mute",
 ].forEach((id) => attachTapHaptic(document.getElementById(id)));
@@ -1565,14 +1539,12 @@ window.PounceGap = {
       cat: state.cat && { col: state.cat.col, row: state.cat.row },
       stall: state.stall,
       reason: state.reason,
-      camMode,
       paused: state.paused,
     };
   },
   startPlay,
   queueHop,
   die,
-  toggleCam,
   pauseGame,
   resumeGame,
 };
@@ -1583,7 +1555,6 @@ if (installHint && (window.navigator.standalone || window.matchMedia("(display-m
 }
 
 seedClouds();
-setCamMode(camMode);
 setMuted(muted);
 resize();
 resetRun();
