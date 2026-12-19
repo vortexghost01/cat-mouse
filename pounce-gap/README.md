@@ -1,6 +1,6 @@
 # Pounce Gap
 
-A small 3D browser game: hop a mouse across lanes while a cat closes in from behind. It is built to play well on iPhone, iPad, and desktop.
+A small 3D browser game: a mouse runs down the hallway of a house while a cat chases from behind. It is built to play well on iPhone, iPad, and desktop.
 
 ## Play
 
@@ -14,14 +14,13 @@ Then visit `http://127.0.0.1:8000`.
 
 On iPhone or iPad, open that address in Safari, tap Share, then **Add to Home Screen** for a fullscreen app-style launch.
 
-- Tap to hop forward. Swipe left or right to sidestep. Swipe up to jump, swipe down to roll, and hold the board or Space to leap two tiles. A short Space tap jumps.
-- On iPhone, hops and button taps play a haptic tick. Android uses vibration.
-- Play uses a closer chase camera with a narrower field of view, looking forward from behind the mouse.
-- The run happens inside the house, crossing rooms rather than streets.
-- Sofas block a lane. A jump or roll can clear a table or chair, and cushions bridge the gaps between furniture.
+- The mouse runs forward on its own along three lanes.
+- Swipe left or right to change lanes. Swipe up or tap to jump. Swipe down to roll.
+- Jump over chairs, book stacks, and gaps in the floor. Roll under tables. Sofas and cabinets block a lane, so change lanes to pass them.
+- A missed obstacle is a stumble. A second stumble, a fall, or letting the cat close the gap ends the run.
+- On iPhone, moves and button taps play a haptic tick. Android uses vibration.
+- Play uses a chase camera behind the mouse, looking down the hallway.
 - Pause with the **II** button. Sound can be muted with the note button.
-- Open floor can have chairs or plants. Jump or roll to clear a chair, and stay on the cushions.
-- Score is how far forward the mouse gets. Best score is stored in the browser.
-- Stall too long and the cat catches up.
+- Score is how far the mouse runs. Best score is stored in the browser.
 
 The 3D renderer uses a local copy of Three.js in `vendor/`. No login and no network services.
