@@ -56,8 +56,53 @@ html, body {
   transition: opacity 0.08s linear;
 }
 
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  touch-action: none;
+}
+
+.haptic-track {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  opacity: 0.01;
+}
+
+#haptic-drag {
+  position: absolute;
+  top: 0;
+  left: -14%;
+  width: 400%;
+  height: 100%;
+  margin: 0;
+  direction: ltr;
+  pointer-events: auto;
+  touch-action: none;
+  opacity: 0;
+}
+
+.haptic-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.haptic-tap input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  visibility: hidden;
+}
+
 .cam-btn {
   position: absolute;
+  z-index: 3;
   right: max(12px, env(safe-area-inset-right));
   bottom: max(14px, env(safe-area-inset-bottom));
   appearance: none;
@@ -90,6 +135,7 @@ html, body {
 
 .screen {
   position: absolute;
+  z-index: 4;
   inset: 0;
   display: flex;
   align-items: center;
@@ -234,6 +280,7 @@ h2 {
 
 .btn {
   appearance: none;
+  position: relative;
   display: block;
   border: 3px solid var(--outline);
   border-radius: 18px;
@@ -318,6 +365,7 @@ h2 {
 
 .hud {
   position: absolute;
+  z-index: 3;
   top: max(10px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
   right: max(12px, env(safe-area-inset-right));
@@ -335,6 +383,7 @@ h2 {
 
 .icon-btn {
   appearance: none;
+  position: relative;
   min-width: 44px;
   min-height: 44px;
   border: 2.5px solid var(--outline);
@@ -359,40 +408,6 @@ h2 {
   font-size: 12px;
   line-height: 1.35;
 }
-
-.touch-pad {
-  position: absolute;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: max(14px, env(safe-area-inset-bottom));
-  width: 148px;
-  height: 148px;
-  pointer-events: none;
-}
-
-.pad-btn {
-  position: absolute;
-  width: 52px;
-  height: 52px;
-  border: 2.5px solid var(--outline);
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(36, 64, 132, 0.82), rgba(15, 29, 72, 0.88));
-  color: #ffffff;
-  font-size: 18px;
-  font-weight: 900;
-  box-shadow: 0 3px 0 var(--outline);
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.pad-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--outline);
-}
-
-.pad-btn.up { left: 48px; top: 0; }
-.pad-btn.left { left: 0; top: 48px; }
-.pad-btn.right { left: 96px; top: 48px; }
-.pad-btn.down { left: 48px; top: 96px; }
 
 .score-block, .chase {
   background: linear-gradient(180deg, rgba(24, 44, 102, 0.9), rgba(13, 24, 60, 0.92));
@@ -520,51 +535,15 @@ h2 {
     max-width: none;
     flex: 1 1 120px;
   }
-
-  .touch-pad {
-    width: 132px;
-    height: 132px;
-  }
-
-  .pad-btn {
-    width: 46px;
-    height: 46px;
-    border-radius: 14px;
-  }
-
-  .pad-btn.up { left: 43px; }
-  .pad-btn.left { top: 43px; }
-  .pad-btn.right { left: 86px; top: 43px; }
-  .pad-btn.down { left: 43px; top: 86px; }
 }
 
 @media (min-width: 768px) {
   .panel {
     width: min(480px, 100%);
   }
-
-  .touch-pad {
-    width: 168px;
-    height: 168px;
-  }
-
-  .pad-btn {
-    width: 58px;
-    height: 58px;
-  }
-
-  .pad-btn.up { left: 55px; }
-  .pad-btn.left { top: 55px; }
-  .pad-btn.right { left: 110px; top: 55px; }
-  .pad-btn.down { left: 55px; top: 110px; }
 }
 
 @media (max-height: 430px) and (orientation: landscape) {
-  .touch-pad {
-    transform: scale(0.86);
-    transform-origin: bottom left;
-  }
-
   .cam-btn {
     bottom: max(10px, env(safe-area-inset-bottom));
   }

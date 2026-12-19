@@ -14,8 +14,8 @@ Then visit `http://127.0.0.1:8000`.
 
 On iPhone or iPad, open that address in Safari, tap Share, then **Add to Home Screen** for a fullscreen app-style launch.
 
-- Swipe, tap the board to hop forward, or use the on-screen pad.
-- Arrow keys / WASD still work on a keyboard.
+- Swipe to hop one tile. Tap the board to hop forward.
+- On iPhone, hops and button taps play a haptic tick. Android uses vibration.
 - Tap **CAM** to switch between the 3/4 view and the chase camera.
 - Pause with the **II** button. Sound can be muted with the note button.
 - Roads have cars, streams have logs, rails have trains, grass can have trees.

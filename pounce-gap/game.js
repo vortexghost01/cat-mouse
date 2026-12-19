@@ -15,7 +15,8 @@ const chaseMeter = document.getElementById("chase-meter");
 const dangerVignette = document.getElementById("danger-vignette");
 const camBtn = document.getElementById("btn-cam");
 const pauseScreen = document.getElementById("pause-screen");
-const touchPad = document.getElementById("touch-pad");
+const touchLayer = document.getElementById("touch-layer");
+const hapticDrag = document.getElementById("haptic-drag");
 const muteBtn = document.getElementById("btn-mute");
 const pauseBtn = document.getElementById("btn-pause");
 
@@ -53,6 +54,8 @@ let muted = localStorage.getItem(MUTE_KEY) === "1";
 let audioCtx = null;
 const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
 const isMobileLike = coarsePointer || Math.min(window.innerWidth, window.innerHeight) <= 820;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 const state = {
   mode: "title",
@@ -717,7 +720,7 @@ function setMuted(next) {
 
 function setPlayChrome(visible) {
   if (camBtn) camBtn.classList.toggle("hidden", !visible);
-  if (touchPad) touchPad.classList.toggle("hidden", !visible);
+  if (touchLayer) touchLayer.classList.toggle("hidden", !visible);
   if (pauseBtn) pauseBtn.classList.toggle("hidden", !visible);
 }
 
@@ -875,6 +878,7 @@ function queueHop(dc, dr) {
   if (state.mode !== "play" || state.paused) return;
   if (state.hopQueue.length > 1) return;
   state.hopQueue.push({ dc, dr });
+  tryStartHop();
 }
 
 function tryStartHop() {
@@ -887,6 +891,7 @@ function tryStartHop() {
   if (blocked(nc, nr)) {
     bump();
     sfx("bump");
+    haptic("bump");
     return;
   }
   const prevLane = laneAt(m.row);
@@ -904,6 +909,7 @@ function tryStartHop() {
   m.hopT = 0;
   m.ride = 0;
   if (dc !== 0) m.facing = dc;
+  haptic("hop");
   if (dr > 0) {
     state.stall = 0;
   } else {
@@ -1083,6 +1089,7 @@ function die(reason) {
   const isWater = typeof reason === "string" && (reason.includes("stream") || reason.includes("current"));
   spawnBurst(isWater);
   sfx(isWater ? "splash" : "die");
+  haptic("die");
   if (state.score > state.best) {
     state.best = state.score;
     localStorage.setItem(BEST_KEY, String(state.best));
@@ -1356,58 +1363,190 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-let pointer = null;
-function beginPointer(e) {
-  if (e.pointerType === "mouse" && e.button !== 0) return;
-  pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
-  unlockAudio();
-  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+const SWIPE_MIN = 28;
+const TAP_MAX = 18;
+const TAP_MS = 320;
+
+let gesture = null;
+let dragHaptic = {
+  active: false,
+  started: 0,
+  side: false,
+  flipped: false,
+  timer: 0,
+};
+
+function vibrateAndroid(pattern) {
+  if (isIOS || typeof navigator.vibrate !== "function") return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  try { navigator.vibrate(pattern); } catch (_) {}
 }
-function endPointer(e) {
-  if (!pointer || pointer.id !== e.pointerId) return;
-  const dx = e.clientX - pointer.x;
-  const dy = e.clientY - pointer.y;
-  const dt = performance.now() - pointer.t;
-  pointer = null;
-  if (state.mode !== "play" || state.paused) return;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 18 && dt < 280) {
-    queueHop(0, 1);
-    return;
+
+function haptic(kind) {
+  if (kind === "bump") vibrateAndroid([16, 28, 16]);
+  else if (kind === "die") vibrateAndroid([22, 40, 22, 40, 28]);
+  else vibrateAndroid(12);
+  if (kind !== "hop") return;
+  requestDragHaptic();
+}
+
+function setDragSide(right) {
+  if (!hapticDrag) return;
+  dragHaptic.side = right;
+  hapticDrag.style.left = right ? "-286%" : "-14%";
+}
+
+function beginDragHaptic() {
+  if (!hapticDrag || !isIOS) return;
+  hapticDrag.removeAttribute("switch");
+  hapticDrag.setAttribute("switch", "");
+  setDragSide(hapticDrag.checked);
+  dragHaptic.active = true;
+  dragHaptic.started = performance.now();
+  dragHaptic.flipped = false;
+}
+
+function flipDragHaptic() {
+  dragHaptic.timer = 0;
+  if (!dragHaptic.active || !hapticDrag) return;
+  setDragSide(!dragHaptic.side);
+  hapticDrag.getBoundingClientRect();
+  dragHaptic.flipped = true;
+}
+
+function requestDragHaptic() {
+  if (!isIOS || !dragHaptic.active || dragHaptic.timer) return;
+  const wait = 225 - (performance.now() - dragHaptic.started);
+  if (wait > 0) dragHaptic.timer = window.setTimeout(flipDragHaptic, wait);
+  else flipDragHaptic();
+}
+
+function endDragHaptic(cancelled) {
+  if (dragHaptic.timer) {
+    clearTimeout(dragHaptic.timer);
+    dragHaptic.timer = 0;
   }
-  if (dist < 24) return;
+  const flipped = dragHaptic.flipped;
+  dragHaptic.active = false;
+  if (!hapticDrag || !isIOS) return;
+  if (!flipped || cancelled) hapticDrag.removeAttribute("switch");
+  requestAnimationFrame(() => {
+    if (!hapticDrag) return;
+    hapticDrag.setAttribute("switch", "");
+    setDragSide(hapticDrag.checked);
+  });
+}
+
+function hopFromSwipe(dx, dy) {
   if (Math.abs(dx) > Math.abs(dy)) queueHop(dx > 0 ? 1 : -1, 0);
   else queueHop(0, dy < 0 ? 1 : -1);
 }
-canvas.addEventListener("pointerdown", beginPointer);
-canvas.addEventListener("pointerup", endPointer);
-canvas.addEventListener("pointercancel", () => { pointer = null; });
-canvas.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-document.addEventListener("gesturestart", (e) => e.preventDefault());
 
-document.getElementById("btn-play").addEventListener("click", startPlay);
-document.getElementById("btn-restart").addEventListener("click", startPlay);
-document.getElementById("btn-resume").addEventListener("click", resumeGame);
-document.getElementById("btn-pause-menu").addEventListener("click", () => {
-  resetRun();
-  showTitle();
-});
-document.getElementById("btn-menu").addEventListener("click", () => {
-  resetRun();
-  showTitle();
-});
-if (camBtn) camBtn.addEventListener("click", toggleCam);
-if (pauseBtn) pauseBtn.addEventListener("click", pauseGame);
-if (muteBtn) muteBtn.addEventListener("click", () => setMuted(!muted));
-if (touchPad) {
-  touchPad.addEventListener("pointerdown", (e) => {
-    const btn = e.target.closest(".pad-btn");
-    if (!btn) return;
-    e.preventDefault();
-    unlockAudio();
-    queueHop(Number(btn.dataset.dc), Number(btn.dataset.dr));
+function beginGesture(id, x, y) {
+  gesture = { id, x, y, t: performance.now(), hopped: false };
+  unlockAudio();
+  beginDragHaptic();
+}
+
+function moveGesture(id, x, y) {
+  if (!gesture || gesture.id !== id || gesture.hopped) return;
+  if (state.mode !== "play" || state.paused) return;
+  const dx = x - gesture.x;
+  const dy = y - gesture.y;
+  if (Math.hypot(dx, dy) < SWIPE_MIN) return;
+  gesture.hopped = true;
+  hopFromSwipe(dx, dy);
+}
+
+function endGesture(id, x, y, cancelled) {
+  if (!gesture || gesture.id !== id) return;
+  const dx = x - gesture.x;
+  const dy = y - gesture.y;
+  const dt = performance.now() - gesture.t;
+  const hopped = gesture.hopped;
+  gesture = null;
+  endDragHaptic(cancelled);
+  if (cancelled || hopped) return;
+  if (state.mode !== "play" || state.paused) return;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= TAP_MAX && dt <= TAP_MS) queueHop(0, 1);
+  else if (dist >= SWIPE_MIN) hopFromSwipe(dx, dy);
+}
+
+function attachTapHaptic(el) {
+  if (!el || !isIOS || el.querySelector(":scope > .haptic-tap")) return;
+  const label = document.createElement("label");
+  label.className = "haptic-tap";
+  label.setAttribute("aria-hidden", "true");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("switch", "");
+  input.tabIndex = -1;
+  label.appendChild(input);
+  el.appendChild(label);
+}
+
+function onControlClick(el, handler) {
+  if (!el) return;
+  let last = 0;
+  el.addEventListener("click", (e) => {
+    const now = performance.now();
+    if (now - last < 400) return;
+    last = now;
+    handler(e);
   });
 }
+
+const controlSurface = hapticDrag || canvas;
+
+controlSurface.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (e.pointerType === "touch" && gesture) return;
+  beginGesture(e.pointerId, e.clientX, e.clientY);
+  try { controlSurface.setPointerCapture(e.pointerId); } catch (_) {}
+});
+controlSurface.addEventListener("pointermove", (e) => {
+  moveGesture(e.pointerId, e.clientX, e.clientY);
+});
+controlSurface.addEventListener("pointerup", (e) => {
+  endGesture(e.pointerId, e.clientX, e.clientY, false);
+});
+controlSurface.addEventListener("pointercancel", (e) => {
+  endGesture(e.pointerId, e.clientX, e.clientY, true);
+});
+controlSurface.addEventListener("touchmove", (e) => {
+  if (state.mode === "play" && !state.paused) e.preventDefault();
+}, { passive: false });
+if (hapticDrag) {
+  hapticDrag.addEventListener("click", (e) => e.stopPropagation());
+}
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+
+onControlClick(document.getElementById("btn-play"), startPlay);
+onControlClick(document.getElementById("btn-restart"), startPlay);
+onControlClick(document.getElementById("btn-resume"), resumeGame);
+onControlClick(document.getElementById("btn-pause-menu"), () => {
+  resetRun();
+  showTitle();
+});
+onControlClick(document.getElementById("btn-menu"), () => {
+  resetRun();
+  showTitle();
+});
+onControlClick(camBtn, toggleCam);
+onControlClick(pauseBtn, pauseGame);
+onControlClick(muteBtn, () => setMuted(!muted));
+
+[
+  "btn-play",
+  "btn-restart",
+  "btn-resume",
+  "btn-pause-menu",
+  "btn-menu",
+  "btn-cam",
+  "btn-pause",
+  "btn-mute",
+].forEach((id) => attachTapHaptic(document.getElementById(id)));
 
 window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => setTimeout(resize, 250));

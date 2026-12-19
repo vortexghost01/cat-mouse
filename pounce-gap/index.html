@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=ios1" />
+  <link rel="stylesheet" href="styles.css?v=ios2" />
 </head>
 <body>
   <div id="app">
@@ -28,7 +28,7 @@
         <p class="best" id="title-best">Best: 0</p>
         <button type="button" class="btn primary" id="btn-play">Play</button>
         <ul class="hints">
-          <li>Swipe or use the pad to hop one tile</li>
+          <li>Swipe to hop one tile</li>
           <li>Tap the board to hop forward</li>
           <li>Keep moving or the cat catches you</li>
         </ul>
@@ -55,11 +55,10 @@
       </div>
     </div>
 
-    <div id="touch-pad" class="touch-pad hidden" aria-label="Hop controls">
-      <button type="button" class="pad-btn up" data-dc="0" data-dr="1" aria-label="Hop forward">▲</button>
-      <button type="button" class="pad-btn left" data-dc="-1" data-dr="0" aria-label="Hop left">◀</button>
-      <button type="button" class="pad-btn right" data-dc="1" data-dr="0" aria-label="Hop right">▶</button>
-      <button type="button" class="pad-btn down" data-dc="0" data-dr="-1" aria-label="Hop back">▼</button>
+    <div id="touch-layer" class="touch-layer hidden" aria-hidden="true">
+      <div class="haptic-track">
+        <input id="haptic-drag" type="checkbox" switch tabindex="-1" />
+      </div>
     </div>
 
     <button type="button" id="btn-cam" class="cam-btn hidden" title="Switch camera view">CAM: 3/4</button>
@@ -85,6 +84,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="game.js"></script>
+  <script type="module" src="game.js?v=ios3"></script>
 </body>
 </html>
