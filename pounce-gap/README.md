@@ -1,6 +1,6 @@
 # Pounce Gap
 
-A small browser game: hop a mouse across lanes while a cat closes in from behind.
+A small 3D browser game: hop a mouse across lanes while a cat closes in from behind. It is built to play well on iPhone, iPad, and desktop.
 
 ## Play
 
@@ -12,9 +12,14 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Then visit `http://127.0.0.1:8000`.
 
-- Move one tile with arrow keys, WASD, or a swipe.
+On iPhone or iPad, open that address in Safari, tap Share, then **Add to Home Screen** for a fullscreen app-style launch.
+
+- Swipe, tap the board to hop forward, or use the on-screen pad.
+- Arrow keys / WASD still work on a keyboard.
+- Tap **CAM** to switch between the 3/4 view and the chase camera.
+- Pause with the **II** button. Sound can be muted with the note button.
 - Roads have cars, streams have logs, rails have trains, grass can have trees.
 - Score is how far forward the mouse gets. Best score is stored in the browser.
 - Stall too long and the cat catches up.
 
-No login and no network services.
+The 3D renderer uses a local copy of Three.js in `vendor/`. No login and no network services.
