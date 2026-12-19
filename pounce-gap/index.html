@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#1b3a2a" />
+  <title>Pounce Gap</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='9' r='6' fill='%23c8c2b8'/%3E%3Ccircle cx='11' cy='7' r='1.2' fill='%23222'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game" aria-label="Pounce Gap game canvas"></canvas>
+
+    <div id="title-screen" class="screen visible">
+      <div class="panel">
+        <p class="eyebrow">A hop-by-hop chase</p>
+        <h1>Pounce Gap</h1>
+        <p class="tagline">Guide the mouse across busy lanes. The cat is always one stall behind.</p>
+        <p class="best" id="title-best">Best: 0</p>
+        <button type="button" class="btn primary" id="btn-play">Play</button>
+        <ul class="hints">
+          <li>Arrow keys or WASD to hop one tile</li>
+          <li>Swipe on touch screens</li>
+          <li>Keep moving forward or the cat catches you</li>
+        </ul>
+      </div>
+    </div>
+
+    <div id="hud" class="hud hidden">
+      <div class="score-block">
+        <span class="label">Distance</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="score-block">
+        <span class="label">Best</span>
+        <strong id="best">0</strong>
+      </div>
+      <div class="chase" id="chase-meter" title="Cat distance">
+        <span class="label">Cat</span>
+        <div class="bar"><i id="chase-fill"></i></div>
+      </div>
+    </div>
+
+    <div id="over-screen" class="screen hidden">
+      <div class="panel">
+        <p class="eyebrow" id="over-reason">Caught</p>
+        <h2>Game over</h2>
+        <p class="final-score">Distance <strong id="final-score">0</strong></p>
+        <p class="best" id="over-best">Best: 0</p>
+        <button type="button" class="btn primary" id="btn-restart">Restart</button>
+        <button type="button" class="btn ghost" id="btn-menu">Title</button>
+      </div>
+    </div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
