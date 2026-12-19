@@ -88,17 +88,17 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.16;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x4ec4ff);
-scene.fog = new THREE.Fog(0x79d2ff, 16, 38);
+scene.background = new THREE.Color(0xf3e4cf);
+scene.fog = new THREE.Fog(0xead7c0, 14, 34);
 
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
 const camTarget = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
 const camPos = new THREE.Vector3();
 
-const hemi = new THREE.HemisphereLight(0xe8f7ff, 0x4c9a3a, 0.82);
+const hemi = new THREE.HemisphereLight(0xfff1dc, 0x8a6238, 0.88);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff1c8, 1.35);
+const sun = new THREE.DirectionalLight(0xffe2b0, 1.2);
 sun.position.set(-8, 16, 6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isMobileLike ? 512 : 1024, isMobileLike ? 512 : 1024);
@@ -111,7 +111,7 @@ sun.shadow.camera.bottom = -16;
 sun.shadow.bias = -0.0008;
 scene.add(sun);
 scene.add(sun.target);
-const fill = new THREE.DirectionalLight(0x8ad4ff, 0.28);
+const fill = new THREE.DirectionalLight(0xffd7a8, 0.32);
 fill.position.set(10, 6, -8);
 scene.add(fill);
 
@@ -127,6 +127,13 @@ const laneViews = new Map();
 const particleMeshes = [];
 const cloudGroup = new THREE.Group();
 scene.add(cloudGroup);
+const ceiling = new THREE.Mesh(
+  new THREE.PlaneGeometry(18, 36),
+  new THREE.MeshStandardMaterial({ color: 0xf7efe4, roughness: 0.92, metalness: 0 })
+);
+ceiling.rotation.x = Math.PI / 2;
+ceiling.position.y = 8.8;
+scene.add(ceiling);
 
 const mouseRig = makeMouse();
 const catRig = makeCat();
@@ -202,41 +209,37 @@ function makeTexture(draw, size = 128) {
 
 const textures = {
   grass: makeTexture((ctx, size) => {
-    ctx.fillStyle = "#46d453";
+    ctx.fillStyle = "#c9844a";
     ctx.fillRect(0, 0, size, size);
-    paintNoise(ctx, size, "#2faf3c", 220, 0.45, 3);
-    paintNoise(ctx, size, "#8dff62", 120, 0.28, 2);
-    ctx.strokeStyle = "rgba(22, 110, 38, 0.35)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 70; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
+    for (let y = 0; y < size; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? "#b56d38" : "#d49258";
+      ctx.fillRect(0, y, size, 15);
+      ctx.strokeStyle = "rgba(92, 48, 18, 0.35)";
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + (Math.random() - 0.5) * 3, y - 3 - Math.random() * 4);
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
       ctx.stroke();
     }
+    paintNoise(ctx, size, "#8a4e24", 50, 0.16, 2);
   }),
   road: makeTexture((ctx, size) => {
-    ctx.fillStyle = "#3a4358";
+    ctx.fillStyle = "#8d5a3a";
     ctx.fillRect(0, 0, size, size);
-    paintNoise(ctx, size, "#2a3142", 260, 0.4, 2);
-    paintNoise(ctx, size, "#5b6780", 90, 0.22, 2);
-    ctx.strokeStyle = "rgba(18, 22, 32, 0.28)";
-    for (let i = 0; i < 8; i++) {
-      ctx.beginPath();
-      ctx.moveTo(Math.random() * size, Math.random() * size);
-      ctx.lineTo(Math.random() * size, Math.random() * size);
-      ctx.stroke();
+    for (let y = 0; y < size; y += 16) {
+      ctx.fillStyle = y % 32 === 0 ? "#7a4a2e" : "#9a6644";
+      ctx.fillRect(0, y, size, 15);
     }
+    ctx.fillStyle = "rgba(168, 42, 58, 0.55)";
+    ctx.fillRect(18, 0, size - 36, size);
+    paintNoise(ctx, size, "#6d2a34", 40, 0.18, 2);
   }),
   water: makeTexture((ctx, size) => {
     const gradient = ctx.createLinearGradient(0, 0, size, size);
-    gradient.addColorStop(0, "#1ad4f0");
-    gradient.addColorStop(1, "#0aa0d4");
+    gradient.addColorStop(0, "#7ec8e8");
+    gradient.addColorStop(1, "#4aa4cc");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
     ctx.lineWidth = 2;
     for (let y = 8; y < size; y += 14) {
       ctx.beginPath();
@@ -249,11 +252,13 @@ const textures = {
     }
   }),
   rail: makeTexture((ctx, size) => {
-    ctx.fillStyle = "#8a6848";
+    ctx.fillStyle = "#c9844a";
     ctx.fillRect(0, 0, size, size);
-    paintNoise(ctx, size, "#6d5238", 240, 0.45, 3);
-    paintNoise(ctx, size, "#c4a07a", 80, 0.3, 2);
-    paintNoise(ctx, size, "#4a4038", 60, 0.25, 2);
+    for (let y = 0; y < size; y += 16) {
+      ctx.fillStyle = "#b56d38";
+      ctx.fillRect(0, y, size, 15);
+    }
+    paintNoise(ctx, size, "#8a4e24", 40, 0.14, 2);
   }),
   wood: makeTexture((ctx, size) => {
     ctx.fillStyle = "#b56a32";
@@ -265,29 +270,24 @@ const textures = {
     paintNoise(ctx, size, "#7a431c", 70, 0.2, 2);
   }),
   wall: makeTexture((ctx, size) => {
-    ctx.fillStyle = "#f4efe6";
+    ctx.fillStyle = "#f6e7cf";
     ctx.fillRect(0, 0, size, size);
-    paintNoise(ctx, size, "#e4d8c8", 80, 0.35, 3);
-    ctx.strokeStyle = "rgba(120, 96, 72, 0.12)";
-    for (let y = 0; y < size; y += 16) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
+    ctx.fillStyle = "rgba(214, 122, 92, 0.18)";
+    for (let x = 0; x < size; x += 16) ctx.fillRect(x, 0, 8, size);
+    paintNoise(ctx, size, "#e2c8a4", 40, 0.2, 2);
   }),
 };
 
 const surfaceMats = {
-  grass: new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.82, metalness: 0.02 }),
-  grassAlt: new THREE.MeshStandardMaterial({ map: textures.grass, color: 0xd7ffd0, roughness: 0.82, metalness: 0.02 }),
-  grassEdge: new THREE.MeshStandardMaterial({ map: textures.grass, color: 0x8fbf78, roughness: 0.86, metalness: 0.02 }),
-  road: new THREE.MeshStandardMaterial({ map: textures.road, roughness: 0.78, metalness: 0.04 }),
-  roadEdge: new THREE.MeshStandardMaterial({ map: textures.road, color: 0xb7c0d0, roughness: 0.82, metalness: 0.04 }),
-  water: new THREE.MeshStandardMaterial({ map: textures.water, roughness: 0.16, metalness: 0.28, transparent: true, opacity: 0.92 }),
-  waterEdge: new THREE.MeshStandardMaterial({ map: textures.water, color: 0x8fd4ea, roughness: 0.2, metalness: 0.22, transparent: true, opacity: 0.9 }),
-  rail: new THREE.MeshStandardMaterial({ map: textures.rail, roughness: 0.88, metalness: 0.03 }),
-  railEdge: new THREE.MeshStandardMaterial({ map: textures.rail, color: 0xcbb49a, roughness: 0.9, metalness: 0.03 }),
+  grass: new THREE.MeshStandardMaterial({ map: textures.grass, roughness: 0.62, metalness: 0.04 }),
+  grassAlt: new THREE.MeshStandardMaterial({ map: textures.grass, color: 0xf0d2b0, roughness: 0.62, metalness: 0.04 }),
+  grassEdge: new THREE.MeshStandardMaterial({ map: textures.grass, color: 0xc4a07a, roughness: 0.7, metalness: 0.03 }),
+  road: new THREE.MeshStandardMaterial({ map: textures.road, roughness: 0.7, metalness: 0.03 }),
+  roadEdge: new THREE.MeshStandardMaterial({ map: textures.road, color: 0xd7b496, roughness: 0.74, metalness: 0.03 }),
+  water: new THREE.MeshStandardMaterial({ map: textures.water, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.9 }),
+  waterEdge: new THREE.MeshStandardMaterial({ map: textures.water, color: 0xc5e4f2, roughness: 0.18, metalness: 0.18, transparent: true, opacity: 0.88 }),
+  rail: new THREE.MeshStandardMaterial({ map: textures.rail, roughness: 0.66, metalness: 0.04 }),
+  railEdge: new THREE.MeshStandardMaterial({ map: textures.rail, color: 0xc4a07a, roughness: 0.72, metalness: 0.03 }),
 };
 
 function mesh(geo, color, opts = {}) {
@@ -379,15 +379,22 @@ function makeCat() {
 
 function makeTree(variant) {
   const g = new THREE.Group();
-  const trunk = new THREE.Mesh(geos.cyl, new THREE.MeshStandardMaterial({ map: textures.wood, color: 0xc4844a, roughness: 0.78 }));
-  trunk.scale.set(0.16, 0.38, 0.16);
-  trunk.position.set(0, 0.28, 0);
-  trunk.castShadow = true;
-  g.add(trunk);
-  const canopy = variant < 0.5 ? 0x22c24c : 0x34d65c;
-  addSphere(g, canopy, 0.34, 0, 0.64, 0);
-  addSphere(g, 0x6aef62, 0.22, -0.1, 0.76, 0.04);
-  addSphere(g, 0x1aa344, 0.18, 0.12, 0.58, -0.06);
+  if (variant < 0.45) {
+    addCyl(g, 0xc46a3a, 0.16, 0.18, 0, 0.1, 0, { rough: 0.7 });
+    addSphere(g, 0x3f9a48, 0.2, 0, 0.28, 0);
+    addSphere(g, 0x62c45a, 0.14, -0.08, 0.36, 0.04);
+    addSphere(g, 0x2f7d3a, 0.12, 0.08, 0.32, -0.05);
+  } else {
+    const seat = new THREE.Mesh(geos.box, new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.68 }));
+    seat.scale.set(0.42, 0.08, 0.42);
+    seat.position.set(0, 0.34, 0);
+    seat.castShadow = true;
+    g.add(seat);
+    for (const [x, z] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+      addBox(g, 0x8a4e24, 0.06, 0.32, 0.06, x, 0.16, z);
+    }
+    addBox(g, 0xa85a2c, 0.42, 0.28, 0.06, 0, 0.52, -0.18);
+  }
   return g;
 }
 
@@ -411,15 +418,10 @@ function makeCar(style, width) {
 
 function makeLog(width) {
   const g = new THREE.Group();
-  const log = new THREE.Mesh(geos.cyl, new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.7 }));
-  log.scale.set(0.32, width * 0.92, 0.32);
-  log.position.set(0, 0.12, 0);
-  log.castShadow = true;
-  log.receiveShadow = true;
-  log.rotation.z = Math.PI / 2;
-  addCyl(g, 0xe6b885, 0.15, 0.04, width * 0.46, 0.12, 0).rotation.z = Math.PI / 2;
-  addBox(g, 0xffd166, 0.08, 0.34, 0.34, -width * 0.18, 0.12, 0);
-  addBox(g, 0xffd166, 0.08, 0.34, 0.34, width * 0.18, 0.12, 0);
+  const cover = width > 2.3 ? 0x3d6ea8 : 0xc44536;
+  addBox(g, cover, width * 0.9, 0.1, 0.42, 0, 0.1, 0, { rough: 0.55 });
+  addBox(g, 0xf7f1e4, width * 0.82, 0.06, 0.36, 0, 0.16, 0, { rough: 0.7 });
+  addBox(g, 0xfff8ea, 0.04, 0.08, 0.38, width * 0.4, 0.12, 0, { rough: 0.6 });
   return g;
 }
 
@@ -454,38 +456,35 @@ function makeCrossingPost() {
 
 function makeBuilding(row, side) {
   const g = new THREE.Group();
-  const h = 1.6 + hash2(row, side + 9) * 3.4;
-  const w = 1.3 + hash2(row + 3, side) * 0.8;
-  const colors = [0xff7a59, 0x3ec6c8, 0xffc44d, 0x6d8cff, 0xf28bb8, 0x7ddea0];
-  const color = colors[Math.floor(hash2(row * 5, side + 2) * colors.length)];
-  const wall = new THREE.Mesh(geos.box, new THREE.MeshStandardMaterial({ map: textures.wall, color, roughness: 0.62, metalness: 0.04 }));
-  wall.scale.set(w, h, 1.15);
+  const h = 3.8;
+  const wall = new THREE.Mesh(geos.box, new THREE.MeshStandardMaterial({ map: textures.wall, roughness: 0.78, metalness: 0.02 }));
+  wall.scale.set(1.4, h, 1.05);
   wall.position.set(0, h / 2, 0);
   wall.castShadow = true;
   wall.receiveShadow = true;
   g.add(wall);
-  const floors = Math.max(2, Math.floor(h / 0.55));
-  for (let i = 0; i < floors; i++) {
-    const wy = 0.4 + i * 0.5;
-    addBox(g, 0xfff4c2, 0.2, 0.22, 0.04, -w * 0.22, wy, 0.6, { emissive: 0xffd56a, eInt: 0.28 + hash2(row, i) * 0.3, cast: false });
-    addBox(g, 0xfff4c2, 0.2, 0.22, 0.04, w * 0.22, wy, 0.6, { emissive: 0xffd56a, eInt: 0.28 + hash2(row + 1, i) * 0.3, cast: false });
+  addBox(g, 0xf4efe6, 1.46, 0.16, 1.1, 0, 0.08, 0, { cast: false });
+  if (hash2(row, side + 4) > 0.55) {
+    addBox(g, 0x8a4e24, 0.08, 1.5, 0.7, side < 0 ? 0.72 : -0.72, 0.85, 0);
+    addBox(g, 0xfff4c2, 0.28, 0.34, 0.04, side < 0 ? 0.74 : -0.74, 1.7, 0.2, { emissive: 0xffd56a, eInt: 0.25, cast: false });
+  } else {
+    addBox(g, 0xd7b07a, 0.04, 0.42, 0.5, side < 0 ? 0.72 : -0.72, 1.8, 0);
   }
   return g;
 }
 
 function makeCloud(x, y, z, s) {
   const g = new THREE.Group();
-  addSphere(g, 0xffffff, 0.7 * s, 0, 0, 0, { rough: 1, metal: 0, cast: false, receive: false });
-  addSphere(g, 0xf8fafc, 0.5 * s, 0.6 * s, -0.05, 0.1, { rough: 1, metal: 0, cast: false, receive: false });
-  addSphere(g, 0xeef6ff, 0.45 * s, -0.55 * s, -0.08, -0.05, { rough: 1, metal: 0, cast: false, receive: false });
+  addCyl(g, 0xf4efe6, 0.03, 0.5 * s, 0, 0.2, 0, { cast: false });
+  addCyl(g, 0xffe2a8, 0.22 * s, 0.12, 0, -0.08, 0, { emissive: 0xffc978, eInt: 0.45, cast: false });
   g.position.set(x, y, z);
   return g;
 }
 
 function seedClouds() {
   cloudGroup.clear();
-  for (let i = 0; i < 8; i++) {
-    cloudGroup.add(makeCloud(-9 + i * 2.7, 8.6 + (i % 3) * 0.35, -12 - i * 1.7, 0.85 + (i % 3) * 0.2));
+  for (let i = 0; i < 7; i++) {
+    cloudGroup.add(makeCloud(-4.5 + i * 1.5, 8.15, -8 - i * 2.2, 0.9 + (i % 3) * 0.12));
   }
 }
 
@@ -528,16 +527,13 @@ function buildLaneView(row, lane) {
   }
 
   if (kind === LANES.GRASS || kind === LANES.WATER) {
-    addBox(group, 0xd9e2ec, 0.12, 0.16, 0.98, -0.56, 0.08, 0, { cast: false });
-    addBox(group, 0xd9e2ec, 0.12, 0.16, 0.98, COLS - 0.44, 0.08, 0, { cast: false });
+    addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, -0.56, 0.09, 0, { cast: false });
+    addBox(group, 0xf4efe6, 0.12, 0.18, 0.98, COLS - 0.44, 0.09, 0, { cast: false });
   }
 
   if (kind === LANES.ROAD) {
-    addBox(group, 0xffffff, 0.04, 0.02, 0.9, 0.02, 0.13, 0, { cast: false });
-    addBox(group, 0xffffff, 0.04, 0.02, 0.9, COLS - 1.02, 0.13, 0, { cast: false });
-    for (let x = 0.3; x < COLS - 0.4; x += 0.78) {
-      addBox(group, 0xffcf33, 0.38, 0.02, 0.08, x, 0.135, -0.48, { cast: false });
-    }
+    addBox(group, 0xf0d7b0, 0.05, 0.02, 0.9, 0.08, 0.13, 0, { cast: false });
+    addBox(group, 0xf0d7b0, 0.05, 0.02, 0.9, COLS - 1.08, 0.13, 0, { cast: false });
   }
 
   if (kind === LANES.RAIL) {
@@ -562,8 +558,8 @@ function buildLaneView(row, lane) {
       group.add(tree);
     }
     if (hash2(row, 4) < 0.55) {
-      const bush = addSphere(group, 0x1c8c3a, 0.22, -1.35, 0.28, 0);
-      addSphere(bush, 0x34c759, 0.12, -0.08, 0.08, 0.04);
+      addCyl(group, 0xc46a3a, 0.14, 0.16, -1.35, 0.1, 0);
+      addSphere(group, 0x3f9a48, 0.16, -1.35, 0.28, 0);
     }
   }
 
@@ -602,10 +598,10 @@ function buildLaneView(row, lane) {
 
   if (hash2(row, 11) > 0.35) {
     const left = makeBuilding(row, -1);
-    left.position.set(-2.7, 0, 0);
+    left.position.set(-1.7, 0, 0);
     group.add(left);
     const right = makeBuilding(row, 1);
-    right.position.set(COLS + 1.7, 0, 0);
+    right.position.set(COLS + 0.7, 0, 0);
     group.add(right);
   }
 
@@ -769,7 +765,7 @@ function updateCamera(dt) {
     lookTarget.set(camTarget.x, 0.7, camTarget.z - 1.4);
   } else {
     camPos.set(camTarget.x + 0.14, 7.0, camTarget.z + 9.3);
-    lookTarget.set(camTarget.x, 0.58, camTarget.z - 1.1);
+    lookTarget.set(camTarget.x, 0.52, camTarget.z - 0.85);
   }
 
   if (state.shake > 0) {
@@ -785,6 +781,8 @@ function updateCamera(dt) {
   sun.position.set(camTarget.x - 8, 16, camTarget.z - 6);
   sun.target.position.copy(camTarget);
   sun.target.updateMatrixWorld();
+  ceiling.position.x = camTarget.x;
+  ceiling.position.z = camTarget.z - 6;
 }
 
 function resize() {
@@ -795,7 +793,7 @@ function resize() {
   renderer.setSize(viewW, viewH, false);
   camera.aspect = viewW / Math.max(viewH, 1);
   const playFov = state.mode === "play";
-  camera.fov = viewW / viewH < 0.75 ? (playFov ? 55 : 52) : viewW / viewH > 1.35 ? (playFov ? 44 : 40) : (playFov ? 48 : 44);
+  camera.fov = viewW / viewH < 0.75 ? (playFov ? 44 : 50) : viewW / viewH > 1.35 ? (playFov ? 38 : 40) : (playFov ? 42 : 44);
   camera.updateProjectionMatrix();
 }
 
@@ -1114,7 +1112,7 @@ function rideWater(dt) {
   }
   const pos = m.col + m.ride;
   if (!onLog(lane, pos)) {
-    die("The mouse slipped into the stream.");
+    die("The mouse slipped into the spill.");
     return;
   }
   m.ride += lane.dir * lane.speed * dt;
@@ -1132,7 +1130,7 @@ function checkHazards() {
   if (lane.kind === LANES.ROAD) {
     for (const car of lane.items) {
       if (pos.col + 0.5 > car.col + 0.08 && pos.col + 0.5 < car.col + car.w - 0.08) {
-        die("A car hit the mouse.");
+        die("A toy car hit the mouse.");
         return;
       }
     }
@@ -1140,7 +1138,7 @@ function checkHazards() {
   if (lane.kind === LANES.RAIL && lane.trainActive) {
     const tx = lane.trainX;
     if (pos.col + 0.4 > tx && pos.col < tx + 4.2) {
-      die("A train caught the mouse.");
+      die("A toy train caught the mouse.");
       return;
     }
   }
@@ -1148,7 +1146,7 @@ function checkHazards() {
     const here = laneAt(m.row);
     if (here && here.kind === LANES.WATER) {
       const col = m.col + m.ride;
-      if (!onLog(here, col)) die("The mouse slipped into the stream.");
+      if (!onLog(here, col)) die("The mouse slipped into the spill.");
     }
   }
 }
@@ -1198,7 +1196,7 @@ function die(reason) {
   state.reason = reason;
   state.shake = 10;
   state.paused = false;
-  const isWater = typeof reason === "string" && (reason.includes("stream") || reason.includes("current"));
+  const isWater = typeof reason === "string" && (reason.includes("spill") || reason.includes("stream") || reason.includes("current"));
   spawnBurst(isWater);
   sfx(isWater ? "splash" : "die");
   haptic("die");
