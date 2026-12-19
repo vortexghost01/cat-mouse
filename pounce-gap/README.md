@@ -16,7 +16,8 @@ On iPhone or iPad, open that address in Safari, tap Share, then **Add to Home Sc
 
 - Swipe to hop one tile. Tap the board to hop forward.
 - On iPhone, hops and button taps play a haptic tick. Android uses vibration.
-- Play uses the chase camera, looking forward from behind the mouse.
+- Play uses a closer chase camera, looking forward from behind the mouse.
+- Lanes, water, rails, logs, and buildings use painted surface textures.
 - Pause with the **II** button. Sound can be muted with the note button.
 - Roads have cars, streams have logs, rails have trains, grass can have trees.
 - Score is how far forward the mouse gets. Best score is stored in the browser.
