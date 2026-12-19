@@ -699,8 +699,9 @@ function syncActors() {
     const idle = state.mouse.hopT >= 1 ? Math.sin(state.time * 6.5) * 0.02 : 0;
     mouseRig.root.position.set(worldX(p.col), standY(p.row, p.col) + hop + idle, worldZ(p.row));
     mouseRig.root.rotation.y = state.mouse.facing < 0 ? Math.PI : 0;
-    const stretch = 1 + p.hop * 0.12;
-    mouseRig.body.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+    const rolling = state.mouse.moveKind === "roll" && state.mouse.hopT < 1;
+    const stretch = rolling ? 0.72 : 1 + p.hop * 0.12;
+    mouseRig.body.scale.set(rolling ? 1.15 : 1 / Math.sqrt(stretch), stretch, rolling ? 1.15 : 1 / Math.sqrt(stretch));
     mouseRig.tail.rotation.y = Math.sin(state.time * 10) * 0.35;
   }
   if (state.cat) {
@@ -892,7 +893,7 @@ function makeLane(row, kind) {
         continue;
       }
       const w = col < COLS - 1 && col + 1 !== open && Math.random() < 0.45 ? 2 : 1;
-      lane.items.push({ col, w, hue: randInt(0, 3) });
+      lane.items.push({ col, w, hue: randInt(0, 3), low: w === 1 });
       col += w;
     }
   } else if (kind === LANES.WATER) {
@@ -918,10 +919,9 @@ function pickKind(row) {
   if (prev === LANES.ROAD && roll < 0.35) return LANES.ROAD;
   if (prev === LANES.WATER && roll < 0.25) return LANES.WATER;
   if (prev === LANES.RAIL || prev === LANES.WATER) return LANES.GRASS;
-  if (roll < 0.4) return LANES.GRASS;
-  if (roll < 0.7) return LANES.ROAD;
-  if (roll < 0.86) return LANES.WATER;
-  return LANES.RAIL;
+  if (roll < 0.46) return LANES.GRASS;
+  if (roll < 0.78) return LANES.ROAD;
+  return LANES.WATER;
 }
 
 function ensureLanes(untilRow) {
@@ -958,6 +958,8 @@ function resetRun() {
     fromCol: Math.floor(COLS / 2),
     fromRow: START_ROW,
     hopT: 1,
+    hopMs: HOP_MS,
+    moveKind: "hop",
     facing: 1,
     ride: 0,
   };
@@ -985,26 +987,72 @@ function blocked(col, row) {
   return false;
 }
 
-function queueHop(dc, dr) {
+function queueHop(dc, dr, kind = "hop") {
   if (state.mode !== "play" || state.paused) return;
   if (state.hopQueue.length > 1) return;
-  state.hopQueue.push({ dc, dr });
+  state.hopQueue.push({ dc, dr, kind });
   tryStartHop();
+}
+
+function furnitureAt(col, row) {
+  const lane = state.lanes.get(row);
+  if (!lane || lane.kind !== LANES.ROAD) return null;
+  return lane.items.find((item) => col >= item.col && col < item.col + item.w) || null;
+}
+
+function lowObstacle(col, row) {
+  const lane = state.lanes.get(row);
+  if (!lane || col < 0 || col >= COLS) return false;
+  if (lane.kind === LANES.GRASS && lane.trees.includes(col)) return true;
+  const item = furnitureAt(col, row);
+  if (item && item.low) return true;
+  if (lane.kind === LANES.WATER && !onLog(lane, col)) return true;
+  return false;
+}
+
+function resolveMove(kind, dc, dr, col, row) {
+  if (kind === "leap") {
+    const nc = col + dc * 2;
+    const nr = row + dr * 2;
+    if (blocked(nc, nr)) return null;
+    return { col: nc, row: nr, hopMs: 240 };
+  }
+  if (kind === "jump" || kind === "roll") {
+    let nc = col + dc;
+    let nr = row + dr;
+    const under = furnitureAt(nc, nr)?.low || (laneAt(nr)?.kind === LANES.GRASS && laneAt(nr).trees.includes(nc));
+    const canPass = kind === "roll" ? under : lowObstacle(nc, nr);
+    if (canPass) {
+      nc += dc;
+      nr += dr;
+    }
+    if (blocked(nc, nr)) return null;
+    return { col: nc, row: nr, hopMs: kind === "roll" ? 90 : 180 };
+  }
+  const nc = col + dc;
+  const nr = row + dr;
+  if (blocked(nc, nr)) return null;
+  return { col: nc, row: nr, hopMs: HOP_MS };
 }
 
 function tryStartHop() {
   const m = state.mouse;
   if (!m || m.hopT < 1 || !state.hopQueue.length) return;
-  const { dc, dr } = state.hopQueue.shift();
+  const move = state.hopQueue.shift();
+  const dc = move.dc;
+  const dr = move.dr;
+  const kind = move.kind || "hop";
   const visualCol = m.col + m.ride;
-  const nc = Math.round(visualCol) + dc;
-  const nr = m.row + dr;
-  if (blocked(nc, nr)) {
+  const startCol = Math.round(visualCol);
+  const landed = resolveMove(kind, dc, dr, startCol, m.row);
+  if (!landed) {
     bump();
     sfx("bump");
     haptic("bump");
     return;
   }
+  const nc = landed.col;
+  const nr = landed.row;
   const prevLane = laneAt(m.row);
   if (prevLane && prevLane.kind === LANES.WATER) {
     spawnPuff(visualCol, m.row, 5, 0xf4efe6);
@@ -1018,6 +1066,8 @@ function tryStartHop() {
   m.col = nc;
   m.row = nr;
   m.hopT = 0;
+  m.hopMs = landed.hopMs;
+  m.moveKind = kind;
   m.ride = 0;
   if (dc !== 0) m.facing = dc;
   haptic("hop");
@@ -1090,7 +1140,8 @@ function mouseDrawPos() {
   const t = m.hopT;
   const col = lerp(m.fromCol, m.col, t) + m.ride;
   const row = lerp(m.fromRow, m.row, t);
-  return { col, row, hop: Math.sin(Math.min(1, t) * Math.PI) };
+  const lift = m.moveKind === "leap" ? 1.7 : m.moveKind === "jump" ? 1.35 : m.moveKind === "roll" ? 0.2 : 1;
+  return { col, row, hop: Math.sin(Math.min(1, t) * Math.PI) * lift };
 }
 
 function catDrawPos() {
@@ -1307,7 +1358,7 @@ function update(dt) {
   for (const lane of state.lanes.values()) updateLane(lane, dt);
 
   const m = state.mouse;
-  if (m.hopT < 1) m.hopT = Math.min(1, m.hopT + dt / (HOP_MS / 1000));
+  if (m.hopT < 1) m.hopT = Math.min(1, m.hopT + dt / ((m.hopMs || HOP_MS) / 1000));
   tryStartHop();
 
   if (m.hopT >= 1) {
@@ -1435,7 +1486,14 @@ const keyMap = {
   D: [1, 0],
 };
 
+let spaceHeldAt = 0;
+
 window.addEventListener("keydown", (e) => {
+  if (e.key === " " && state.mode === "play" && !state.paused) {
+    if (!e.repeat) spaceHeldAt = performance.now();
+    e.preventDefault();
+    return;
+  }
   if (e.key === "Enter" || e.key === " ") {
     if (state.mode === "title") startPlay();
     else if (state.paused) resumeGame();
@@ -1449,11 +1507,29 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
+  if (e.key === "ArrowDown" || e.key === "s" || e.key === "S" || e.key === "r" || e.key === "R") {
+    queueHop(0, 1, "roll");
+    e.preventDefault();
+    return;
+  }
+  if (e.key === "j" || e.key === "J") {
+    queueHop(0, 1, "jump");
+    e.preventDefault();
+    return;
+  }
   const hop = keyMap[e.key];
   if (hop) {
     queueHop(hop[0], hop[1]);
     e.preventDefault();
   }
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.key !== " " || !spaceHeldAt) return;
+  const held = performance.now() - spaceHeldAt;
+  spaceHeldAt = 0;
+  if (state.mode === "play" && !state.paused) queueHop(0, 1, held >= 220 ? "leap" : "jump");
+  e.preventDefault();
 });
 
 const SWIPE_MIN = 28;
@@ -1532,7 +1608,8 @@ function endDragHaptic(cancelled) {
 
 function hopFromSwipe(dx, dy) {
   if (Math.abs(dx) > Math.abs(dy)) queueHop(dx > 0 ? 1 : -1, 0);
-  else queueHop(0, dy < 0 ? 1 : -1);
+  else if (dy < 0) queueHop(0, 1, "jump");
+  else queueHop(0, 1, "roll");
 }
 
 function beginGesture(id, x, y) {
@@ -1562,7 +1639,8 @@ function endGesture(id, x, y, cancelled) {
   if (cancelled || hopped) return;
   if (state.mode !== "play" || state.paused) return;
   const dist = Math.hypot(dx, dy);
-  if (dist <= TAP_MAX && dt <= TAP_MS) queueHop(0, 1);
+  if (dist <= TAP_MAX && dt >= 260) queueHop(0, 1, "leap");
+  else if (dist <= TAP_MAX && dt <= TAP_MS) queueHop(0, 1);
   else if (dist >= SWIPE_MIN) hopFromSwipe(dx, dy);
 }
 
