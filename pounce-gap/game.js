@@ -71,20 +71,20 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.22;
+renderer.toneMappingExposure = 1.28;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf6ead8);
-scene.fog = new THREE.Fog(0xf0dcc4, 18, 48);
+scene.background = new THREE.Color(0xfff1dc);
+scene.fog = new THREE.Fog(0xffe4c4, 20, 52);
 
 const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 120);
 const camTarget = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
 const camPos = new THREE.Vector3();
 
-const hemi = new THREE.HemisphereLight(0xfff4e4, 0x7a5434, 0.72);
+const hemi = new THREE.HemisphereLight(0xfff7ea, 0x8a5a32, 0.95);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffe6bc, 1.35);
+const sun = new THREE.DirectionalLight(0xfff0d2, 1.55);
 sun.position.set(-6, 14, 5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
@@ -146,18 +146,43 @@ function hash2(a, b) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
+function makeToonGradient() {
+  const data = new Uint8Array([
+    70, 62, 78, 255,
+    150, 142, 156, 255,
+    214, 208, 216, 255,
+    255, 255, 255, 255,
+  ]);
+  const texture = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const toonGradient = makeToonGradient();
+const outlineMat = new THREE.MeshBasicMaterial({ color: 0x2a1830, side: THREE.BackSide });
+
 function mat(color, opts = {}) {
-  const key = `${color}|${opts.rough ?? 0.55}|${opts.metal ?? 0.04}|${opts.emissive ?? 0}|${opts.eInt ?? 0}`;
+  const key = `toon|${color}|${opts.emissive ?? 0}|${opts.eInt ?? 0}`;
   if (!matCache.has(key)) {
-    matCache.set(key, new THREE.MeshStandardMaterial({
+    matCache.set(key, new THREE.MeshToonMaterial({
       color,
-      roughness: opts.rough ?? 0.55,
-      metalness: opts.metal ?? 0.04,
+      gradientMap: toonGradient,
       emissive: opts.emissive ?? 0x000000,
       emissiveIntensity: opts.eInt ?? 0,
     }));
   }
   return matCache.get(key);
+}
+
+function addOutline(part, inflate = 1.08) {
+  const outline = new THREE.Mesh(part.geometry, outlineMat);
+  outline.scale.setScalar(inflate);
+  outline.castShadow = false;
+  outline.receiveShadow = false;
+  part.add(outline);
+  return outline;
 }
 
 function paintNoise(ctx, size, color, count, alpha, span = 2) {
@@ -250,10 +275,10 @@ textures.floor.repeat.set(1.4, 1.4);
 textures.wall.repeat.set(1.2, 1.6);
 textures.fabric.repeat.set(2, 2);
 
-const floorMat = new THREE.MeshStandardMaterial({ map: textures.floor, roughness: 0.48, metalness: 0.06 });
-const wallMat = new THREE.MeshStandardMaterial({ map: textures.wall, roughness: 0.82, metalness: 0.02 });
-const woodMat = new THREE.MeshStandardMaterial({ map: textures.wood, roughness: 0.5, metalness: 0.04 });
-const fabricMat = new THREE.MeshStandardMaterial({ map: textures.fabric, roughness: 0.86, metalness: 0.01 });
+const floorMat = new THREE.MeshToonMaterial({ map: textures.floor, gradientMap: toonGradient, color: 0xffe0b0 });
+const wallMat = new THREE.MeshToonMaterial({ map: textures.wall, gradientMap: toonGradient, color: 0xfff4e4 });
+const woodMat = new THREE.MeshToonMaterial({ map: textures.wood, gradientMap: toonGradient, color: 0xffd2a0 });
+const fabricMat = new THREE.MeshToonMaterial({ map: textures.fabric, gradientMap: toonGradient, color: 0xff8d7a });
 
 function mesh(geo, color, opts = {}) {
   const m = new THREE.Mesh(geo, mat(color, opts));
@@ -267,6 +292,7 @@ function addBox(parent, color, sx, sy, sz, x, y, z, opts = {}) {
   m.scale.set(sx, sy, sz);
   m.position.set(x, y, z);
   parent.add(m);
+  if (opts.outline) addOutline(m, opts.outline === true ? 1.08 : opts.outline);
   return m;
 }
 
@@ -275,6 +301,7 @@ function addSphere(parent, color, r, x, y, z, opts = {}) {
   m.scale.setScalar(r * 2);
   m.position.set(x, y, z);
   parent.add(m);
+  if (opts.outline) addOutline(m, opts.outline === true ? 1.1 : opts.outline);
   return m;
 }
 
@@ -283,105 +310,137 @@ function addCyl(parent, color, r, h, x, y, z, opts = {}) {
   m.scale.set(r * 2, h, r * 2);
   m.position.set(x, y, z);
   parent.add(m);
+  if (opts.outline) addOutline(m, opts.outline === true ? 1.1 : opts.outline);
   return m;
 }
 
-function makeLeg(parent, color, x, z, len = 0.16) {
+function makeLeg(parent, color, shoe, x, z, len = 0.16) {
   const leg = new THREE.Group();
-  leg.position.set(x, 0.16, z);
-  const limb = addCyl(leg, color, 0.035, len, 0, -len * 0.45, 0, { rough: 0.55 });
-  addSphere(leg, color, 0.04, 0, -len * 0.9, 0.01);
+  leg.position.set(x, 0.18, z);
+  addCyl(leg, color, 0.042, len, 0, -len * 0.42, 0, { outline: true });
+  const foot = addSphere(leg, shoe, 0.055, 0.02, -len * 0.92, 0.01, { outline: true });
+  foot.scale.set(0.14, 0.08, 0.1);
   parent.add(leg);
   return leg;
+}
+
+function makeArm(parent, color, x, z) {
+  const arm = new THREE.Group();
+  arm.position.set(x, 0.3, z);
+  addCyl(arm, color, 0.038, 0.16, 0, -0.07, 0, { outline: true });
+  addSphere(arm, 0xffe7d2, 0.045, 0, -0.16, 0, { outline: true });
+  parent.add(arm);
+  return arm;
 }
 
 function makeMouse() {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  root.scale.setScalar(1.42);
-  const torso = addSphere(body, 0xd5dde8, 0.2, -0.02, 0.24, 0);
-  torso.scale.set(0.52, 0.4, 0.36);
-  addSphere(body, 0xf4f7fb, 0.13, 0.06, 0.2, 0);
-  addSphere(body, 0xe7edf4, 0.15, 0.16, 0.3, 0);
-  addSphere(body, 0xf7fafc, 0.08, 0.28, 0.26, 0);
-  const earL = addSphere(body, 0xc5ced8, 0.1, 0.1, 0.44, -0.1);
-  const earR = addSphere(body, 0xc5ced8, 0.1, 0.1, 0.44, 0.1);
-  earL.scale.set(0.16, 0.22, 0.08);
-  earR.scale.set(0.16, 0.22, 0.08);
-  addSphere(earL, 0xfb7185, 0.055, 0, 0, 0.01, { cast: false });
-  addSphere(earR, 0xfb7185, 0.055, 0, 0, 0.01, { cast: false });
-  addSphere(body, 0x0f172a, 0.028, 0.28, 0.32, -0.05, { cast: false });
-  addSphere(body, 0x0f172a, 0.028, 0.28, 0.32, 0.05, { cast: false });
-  addSphere(body, 0xffffff, 0.01, 0.3, 0.33, -0.04, { cast: false });
-  addSphere(body, 0xffffff, 0.01, 0.3, 0.33, 0.06, { cast: false });
-  addSphere(body, 0xff6b81, 0.028, 0.35, 0.25, 0, { cast: false });
-  addBox(body, 0x1d9bf0, 0.2, 0.07, 0.26, 0.08, 0.4, 0, { rough: 0.42 });
-  addBox(body, 0xffc53d, 0.16, 0.035, 0.2, -0.02, 0.43, 0, { rough: 0.45 });
+  root.scale.setScalar(1.62);
+  const torso = addSphere(body, 0xf2f6fb, 0.2, -0.02, 0.28, 0, { outline: true });
+  torso.scale.set(0.5, 0.42, 0.4);
+  addSphere(body, 0xffffff, 0.12, 0.04, 0.24, 0);
+  addBox(body, 0x2f7dff, 0.34, 0.22, 0.34, 0.0, 0.3, 0, { outline: true });
+  addBox(body, 0xfff4c8, 0.16, 0.16, 0.28, 0.12, 0.3, 0);
+  addBox(body, 0xff4d8d, 0.18, 0.16, 0.14, -0.12, 0.34, 0, { outline: true });
+  addSphere(body, 0xfff7fb, 0.17, 0.16, 0.4, 0, { outline: true });
+  addSphere(body, 0xffe8f0, 0.09, 0.28, 0.34, 0, { outline: true });
+  const earL = addSphere(body, 0xf7fbff, 0.11, 0.1, 0.56, -0.12, { outline: true });
+  const earR = addSphere(body, 0xf7fbff, 0.11, 0.1, 0.56, 0.12, { outline: true });
+  earL.scale.set(0.16, 0.24, 0.08);
+  earR.scale.set(0.16, 0.24, 0.08);
+  addSphere(earL, 0xff7aa2, 0.06, 0.01, 0, 0.01, { cast: false });
+  addSphere(earR, 0xff7aa2, 0.06, 0.01, 0, 0.01, { cast: false });
+  addSphere(body, 0xffffff, 0.055, 0.28, 0.43, -0.06, { cast: false });
+  addSphere(body, 0xffffff, 0.055, 0.28, 0.43, 0.06, { cast: false });
+  addSphere(body, 0x1b1430, 0.032, 0.32, 0.43, -0.06, { cast: false });
+  addSphere(body, 0x1b1430, 0.032, 0.32, 0.43, 0.06, { cast: false });
+  addSphere(body, 0xffffff, 0.012, 0.34, 0.445, -0.05, { cast: false });
+  addSphere(body, 0xffffff, 0.012, 0.34, 0.445, 0.07, { cast: false });
+  addSphere(body, 0xff5d7a, 0.03, 0.36, 0.33, 0, { cast: false });
+  addSphere(body, 0xffb3c4, 0.028, 0.3, 0.36, -0.1, { cast: false });
+  addSphere(body, 0xffb3c4, 0.028, 0.3, 0.36, 0.1, { cast: false });
+  addBox(body, 0xffd23f, 0.08, 0.05, 0.22, 0.02, 0.48, 0);
   const legs = [
-    makeLeg(body, 0xc5ced8, 0.08, -0.08, 0.15),
-    makeLeg(body, 0xc5ced8, 0.08, 0.08, 0.15),
-    makeLeg(body, 0xc5ced8, -0.1, -0.08, 0.15),
-    makeLeg(body, 0xc5ced8, -0.1, 0.08, 0.15),
+    makeLeg(body, 0x2f7dff, 0xff4d6d, 0.08, -0.09, 0.16),
+    makeLeg(body, 0x2f7dff, 0xff4d6d, 0.08, 0.09, 0.16),
+    makeLeg(body, 0x2f7dff, 0xff4d6d, -0.1, -0.09, 0.16),
+    makeLeg(body, 0x2f7dff, 0xff4d6d, -0.1, 0.09, 0.16),
+  ];
+  const arms = [
+    makeArm(body, 0x2f7dff, 0.02, -0.18),
+    makeArm(body, 0x2f7dff, 0.02, 0.18),
   ];
   const tail = new THREE.Group();
-  tail.position.set(-0.2, 0.2, 0);
-  addCyl(tail, 0xf9a8d4, 0.022, 0.22, -0.08, 0.02, 0, { rough: 0.4 }).rotation.z = 1.15;
-  addCyl(tail, 0xf9a8d4, 0.016, 0.18, -0.2, 0.12, 0, { rough: 0.4 }).rotation.z = 0.45;
+  tail.position.set(-0.22, 0.24, 0);
+  addCyl(tail, 0xff9ec4, 0.028, 0.24, -0.08, 0.04, 0, { outline: true }).rotation.z = 1.05;
+  addCyl(tail, 0xff9ec4, 0.02, 0.18, -0.2, 0.14, 0, { outline: true }).rotation.z = 0.35;
+  addSphere(tail, 0xff7aa2, 0.035, -0.28, 0.2, 0, { outline: true });
   body.add(tail);
   const shadow = new THREE.Mesh(geos.disc, new THREE.MeshBasicMaterial({ color: 0x3b2414, transparent: true, opacity: 0.28, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.015;
-  shadow.scale.set(0.7, 0.46, 1);
+  shadow.scale.set(0.78, 0.5, 1);
   root.add(shadow);
-  return { root, body, tail, legs, shadow };
+  return { root, body, tail, legs, arms, shadow };
 }
 
 function makeCat() {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  root.scale.setScalar(1.55);
-  const torso = addSphere(body, 0xff8c1a, 0.26, -0.02, 0.3, 0);
-  torso.scale.set(0.7, 0.5, 0.46);
-  addSphere(body, 0xffedd5, 0.16, 0.08, 0.22, 0);
-  addSphere(body, 0xff9f2e, 0.18, 0.22, 0.4, 0);
-  addSphere(body, 0xffe0b8, 0.08, 0.36, 0.34, 0);
-  const earL = mesh(geos.cone, 0xff8c1a);
-  earL.scale.set(0.11, 0.2, 0.08);
-  earL.position.set(0.16, 0.56, -0.09);
+  root.scale.setScalar(1.72);
+  const torso = addSphere(body, 0xff9a2e, 0.26, -0.02, 0.34, 0, { outline: true });
+  torso.scale.set(0.68, 0.52, 0.5);
+  addSphere(body, 0xfff1d6, 0.16, 0.08, 0.26, 0);
+  addBox(body, 0xff7a1a, 0.08, 0.04, 0.42, -0.02, 0.46, 0);
+  addSphere(body, 0xffb14a, 0.2, 0.22, 0.48, 0, { outline: true });
+  addSphere(body, 0xfff4e4, 0.1, 0.36, 0.4, 0, { outline: true });
+  const earL = mesh(geos.cone, 0xff9a2e);
+  earL.scale.set(0.13, 0.24, 0.09);
+  earL.position.set(0.16, 0.68, -0.1);
   body.add(earL);
+  addOutline(earL, 1.12);
   const earR = earL.clone();
-  earR.position.z = 0.09;
+  earR.position.z = 0.1;
   body.add(earR);
-  addSphere(body, 0xa3e635, 0.04, 0.34, 0.42, -0.06, { emissive: 0x65a30d, eInt: 0.4, cast: false });
-  addSphere(body, 0xa3e635, 0.04, 0.34, 0.42, 0.06, { emissive: 0x65a30d, eInt: 0.4, cast: false });
-  addSphere(body, 0x0f172a, 0.016, 0.37, 0.42, -0.06, { cast: false });
-  addSphere(body, 0x0f172a, 0.016, 0.37, 0.42, 0.06, { cast: false });
-  addSphere(body, 0xfb7185, 0.026, 0.42, 0.34, 0, { cast: false });
-  addBox(body, 0x1d4ed8, 0.22, 0.07, 0.28, 0.14, 0.52, 0, { rough: 0.4 });
-  addBox(body, 0x1e293b, 0.16, 0.03, 0.2, 0.28, 0.5, 0);
-  addBox(body, 0xdc2626, 0.2, 0.045, 0.26, 0.04, 0.3, 0, { rough: 0.55 });
-  addSphere(body, 0xffe44d, 0.032, 0.16, 0.26, 0.1, { metal: 0.45, rough: 0.25 });
+  addOutline(earR, 1.12);
+  addSphere(body, 0xffffff, 0.055, 0.36, 0.5, -0.07, { cast: false });
+  addSphere(body, 0xffffff, 0.055, 0.36, 0.5, 0.07, { cast: false });
+  addSphere(body, 0x1a8f3c, 0.034, 0.4, 0.5, -0.07, { cast: false });
+  addSphere(body, 0x1a8f3c, 0.034, 0.4, 0.5, 0.07, { cast: false });
+  addSphere(body, 0x142018, 0.018, 0.42, 0.5, -0.07, { cast: false });
+  addSphere(body, 0x142018, 0.018, 0.42, 0.5, 0.07, { cast: false });
+  addSphere(body, 0xff6b8a, 0.03, 0.44, 0.39, 0, { cast: false });
+  addBox(body, 0x3b82f6, 0.24, 0.08, 0.3, 0.12, 0.58, 0, { outline: true });
+  addBox(body, 0x1e3a8a, 0.18, 0.035, 0.22, 0.28, 0.56, 0);
+  addBox(body, 0xff3b5c, 0.24, 0.06, 0.32, 0.02, 0.32, 0, { outline: true });
+  addSphere(body, 0xffe14a, 0.04, 0.16, 0.28, 0.12, { emissive: 0xffc107, eInt: 0.35 });
   const legs = [
-    makeLeg(body, 0xff8c1a, 0.12, -0.1, 0.2),
-    makeLeg(body, 0xff8c1a, 0.12, 0.1, 0.2),
-    makeLeg(body, 0xff8c1a, -0.12, -0.1, 0.2),
-    makeLeg(body, 0xff8c1a, -0.12, 0.1, 0.2),
+    makeLeg(body, 0xff9a2e, 0xfff4e4, 0.12, -0.11, 0.22),
+    makeLeg(body, 0xff9a2e, 0xfff4e4, 0.12, 0.11, 0.22),
+    makeLeg(body, 0xff9a2e, 0xfff4e4, -0.12, -0.11, 0.22),
+    makeLeg(body, 0xff9a2e, 0xfff4e4, -0.12, 0.11, 0.22),
+  ];
+  const arms = [
+    makeArm(body, 0xff9a2e, 0.04, -0.22),
+    makeArm(body, 0xff9a2e, 0.04, 0.22),
   ];
   const tail = new THREE.Group();
-  tail.position.set(-0.28, 0.32, 0);
-  const tailA = addCyl(tail, 0xff8c1a, 0.035, 0.28, -0.1, 0.04, 0);
-  tailA.rotation.z = 0.9;
-  const tailB = addCyl(tail, 0xe87412, 0.028, 0.22, -0.24, 0.16, 0);
-  tailB.rotation.z = 0.25;
+  tail.position.set(-0.3, 0.36, 0);
+  const tailA = addCyl(tail, 0xff9a2e, 0.04, 0.3, -0.1, 0.05, 0, { outline: true });
+  tailA.rotation.z = 0.85;
+  const tailB = addCyl(tail, 0xff7a1a, 0.032, 0.24, -0.26, 0.18, 0, { outline: true });
+  tailB.rotation.z = 0.2;
+  addSphere(tail, 0xfff4e4, 0.04, -0.36, 0.24, 0, { outline: true });
   body.add(tail);
   const shadow = new THREE.Mesh(geos.disc, new THREE.MeshBasicMaterial({ color: 0x3b2414, transparent: true, opacity: 0.3, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.015;
-  shadow.scale.set(0.95, 0.62, 1);
+  shadow.scale.set(1.02, 0.66, 1);
   root.add(shadow);
-  return { root, body, tail, legs, shadow };
+  return { root, body, tail, legs, arms, shadow };
 }
 
 const mouseRig = makeMouse();
@@ -393,10 +452,10 @@ function makePlant() {
   const g = new THREE.Group();
   addCyl(g, 0xc46a3a, 0.15, 0.2, 0, 0.1, 0, { rough: 0.72 });
   addCyl(g, 0xa85a32, 0.12, 0.04, 0, 0.2, 0, { rough: 0.7 });
-  addSphere(g, 0x2f8a3c, 0.2, 0, 0.36, 0);
-  addSphere(g, 0x62c45a, 0.13, -0.1, 0.46, 0.05);
-  addSphere(g, 0x246b32, 0.12, 0.1, 0.42, -0.06);
-  addSphere(g, 0x7dcf62, 0.08, 0.02, 0.52, 0.02);
+  addSphere(g, 0x22c55e, 0.22, 0, 0.38, 0, { outline: true });
+  addSphere(g, 0x86efac, 0.14, -0.1, 0.5, 0.05, { outline: true });
+  addSphere(g, 0x16a34a, 0.13, 0.1, 0.46, -0.06, { outline: true });
+  addSphere(g, 0xbbf7d0, 0.08, 0.02, 0.58, 0.02);
   return g;
 }
 
@@ -418,11 +477,11 @@ function makeChair() {
 
 function makeBooks() {
   const g = new THREE.Group();
-  addBox(g, 0xb91c1c, 0.72, 0.09, 0.48, 0, 0.06, 0, { rough: 0.62 });
-  addBox(g, 0xf8fafc, 0.66, 0.02, 0.42, 0.01, 0.11, 0.01, { cast: false });
-  addBox(g, 0x1d4ed8, 0.64, 0.08, 0.42, 0.02, 0.17, 0.02, { rough: 0.6 });
-  addBox(g, 0xf59e0b, 0.56, 0.07, 0.38, -0.02, 0.25, -0.01, { rough: 0.58 });
-  addBox(g, 0x166534, 0.5, 0.06, 0.34, 0.01, 0.32, 0, { rough: 0.58 });
+  addBox(g, 0xff3b5c, 0.72, 0.09, 0.48, 0, 0.06, 0, { outline: true });
+  addBox(g, 0xfff7ed, 0.66, 0.02, 0.42, 0.01, 0.11, 0.01, { cast: false });
+  addBox(g, 0x3b82f6, 0.64, 0.08, 0.42, 0.02, 0.17, 0.02, { outline: true });
+  addBox(g, 0xffd23f, 0.56, 0.07, 0.38, -0.02, 0.25, -0.01, { outline: true });
+  addBox(g, 0x22c55e, 0.5, 0.06, 0.34, 0.01, 0.32, 0, { outline: true });
   return g;
 }
 
@@ -452,10 +511,10 @@ function makeSofa() {
   back.position.set(0, 0.56, -0.28);
   back.castShadow = true;
   g.add(back);
-  addBox(g, 0xb45348, 0.14, 0.28, 0.7, -0.56, 0.42, 0, { rough: 0.84 });
-  addBox(g, 0xb45348, 0.14, 0.28, 0.7, 0.56, 0.42, 0, { rough: 0.84 });
-  addBox(g, 0xf6efe4, 0.42, 0.1, 0.32, -0.22, 0.44, 0.04, { rough: 0.88 });
-  addBox(g, 0xf3e0c8, 0.38, 0.1, 0.3, 0.24, 0.44, 0.02, { rough: 0.88 });
+  addBox(g, 0xff6b6b, 0.16, 0.32, 0.72, -0.58, 0.44, 0, { outline: true });
+  addBox(g, 0xff6b6b, 0.16, 0.32, 0.72, 0.58, 0.44, 0, { outline: true });
+  addBox(g, 0xfff4d6, 0.42, 0.12, 0.32, -0.22, 0.46, 0.04, { outline: true });
+  addBox(g, 0x7dd3fc, 0.38, 0.12, 0.3, 0.24, 0.46, 0.02, { outline: true });
   addCyl(g, 0x6b4428, 0.035, 0.12, -0.46, 0.06, 0.22);
   addCyl(g, 0x6b4428, 0.035, 0.12, 0.46, 0.06, 0.22);
   return g;
@@ -530,10 +589,10 @@ function buildSegment(index) {
   group.add(floor);
 
   for (const x of [-2.35, 2.35]) {
-    addBox(group, 0x8a5a32, 0.08, 0.04, SEG_LEN, x, 0.02, 0, { cast: false });
+    addBox(group, 0xffb703, 0.1, 0.05, SEG_LEN, x, 0.025, 0, { cast: false });
   }
   for (const x of [-LANE_W / 2, LANE_W / 2]) {
-    addBox(group, 0xe8c39a, 0.04, 0.02, SEG_LEN * 0.92, x, 0.02, 0, { cast: false, rough: 0.8 });
+    addBox(group, 0xfff1c9, 0.05, 0.025, SEG_LEN * 0.92, x, 0.025, 0, { cast: false });
   }
 
   for (const side of [-1, 1]) {
@@ -545,8 +604,8 @@ function buildSegment(index) {
     addBox(group, 0xf7f1e6, 0.36, 0.18, SEG_LEN, side * 3.12, 0.09, 0, { cast: false });
     addBox(group, 0xf7f1e6, 0.34, 0.1, SEG_LEN, side * 3.12, 4.42, 0, { cast: false });
     if (hash2(index, side + 3) > 0.62) {
-      addBox(group, 0x6f4324, 0.08, 1.7, 0.78, side * 2.98, 0.95, 0);
-      addBox(group, 0xc9844a, 0.03, 1.5, 0.62, side * 2.93, 0.95, 0);
+      addBox(group, 0x7c3aed, 0.08, 1.7, 0.78, side * 2.98, 0.95, 0);
+      addBox(group, 0xc4b5fd, 0.03, 1.5, 0.62, side * 2.93, 0.95, 0);
       addSphere(group, 0xd6b25e, 0.025, side * 2.9, 0.95, 0.22, { metal: 0.5, rough: 0.3 });
     } else if (hash2(index, side + 8) > 0.48) {
       const plant = makePlant();
@@ -797,13 +856,18 @@ function swingLegs(rig, time, amount) {
   rig.legs.forEach((leg, i) => {
     leg.rotation.z = Math.sin(time * 16 + (i % 2) * Math.PI) * amount;
   });
+  if (rig.arms) {
+    rig.arms.forEach((arm, i) => {
+      arm.rotation.z = Math.sin(time * 16 + i * Math.PI) * amount * 0.85;
+    });
+  }
 }
 
 function syncActors() {
   const m = state.mouse;
   if (m) {
     const running = state.mode === "play" && !m.jumping && !m.rolling;
-    const runBob = running ? Math.abs(Math.sin(state.time * 14)) * 0.05 : 0;
+    const runBob = running ? Math.abs(Math.sin(state.time * 15)) * 0.08 : 0;
     mouseRig.root.position.set(m.x, m.y + runBob, worldZ(m.z));
     mouseRig.root.rotation.y = FACE_FORWARD;
     mouseRig.root.rotation.z = clamp((laneX(m.lane) - m.x) * 0.35, -0.28, 0.28);
@@ -818,7 +882,8 @@ function syncActors() {
       const stretch = m.jumping ? 1.12 : 1;
       mouseRig.body.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
       mouseRig.body.rotation.x = m.jumping ? -0.18 : 0;
-      swingLegs(mouseRig, state.time, m.jumping ? 0.15 : 0.55);
+      swingLegs(mouseRig, state.time, m.jumping ? 0.2 : 0.72);
+      mouseRig.body.rotation.z = running ? Math.sin(state.time * 15) * 0.06 : 0;
     }
     mouseRig.tail.rotation.y = Math.sin(state.time * 12) * 0.45;
     mouseRig.tail.rotation.z = Math.sin(state.time * 9) * 0.2;
@@ -827,7 +892,8 @@ function syncActors() {
     const bob = Math.abs(Math.sin(state.time * 12)) * 0.045;
     catRig.root.position.set(state.cat.x, bob, worldZ(state.cat.z));
     catRig.root.rotation.y = FACE_FORWARD;
-    swingLegs(catRig, state.time + 0.4, 0.48);
+    swingLegs(catRig, state.time + 0.4, 0.62);
+    catRig.body.rotation.z = Math.sin(state.time * 12) * 0.05;
     catRig.tail.rotation.y = Math.sin(state.time * 8) * 0.5;
     catRig.tail.rotation.z = 0.15 + Math.sin(state.time * 6) * 0.18;
   }
