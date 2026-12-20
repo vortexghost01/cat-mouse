@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=house1" />
+  <link rel="stylesheet" href="styles.css?v=turns13" />
 </head>
 <body>
   <div id="app">
@@ -22,14 +22,15 @@
 
     <div id="title-screen" class="screen visible">
       <div class="panel">
-        <p class="eyebrow">Endless Hallway Run</p>
+        <p class="eyebrow">Endless House Run</p>
         <h1>Pounce Gap</h1>
-        <p class="tagline">Run the length of the house. The cat is right behind you.</p>
+        <p class="tagline">Run through the house. The path turns, and the cat is right behind you.</p>
         <p class="best" id="title-best">Best: 0</p>
         <button type="button" class="btn primary" id="btn-play">Play</button>
         <ul class="hints">
           <li>The mouse runs on its own</li>
           <li>Swipe left or right to change lanes</li>
+          <li>At a corner, swipe the way the path turns</li>
           <li>Swipe up or tap to jump chairs and gaps</li>
           <li>Swipe down to roll under tables</li>
           <li>Stumble twice and the cat catches you</li>
@@ -42,6 +43,7 @@
       <div class="score-block">
         <span class="label">Distance</span>
         <strong id="score">0</strong>
+        <span class="label" id="room-name">Hallway</span>
       </div>
       <div class="score-block">
         <span class="label">Best</span>
@@ -57,6 +59,7 @@
       </div>
     </div>
 
+    <div id="turn-prompt" class="turn-prompt hidden" aria-live="polite">Swipe left to turn</div>
     <div id="touch-layer" class="touch-layer hidden" aria-hidden="true">
       <div class="haptic-track">
         <input id="haptic-drag" type="checkbox" switch tabindex="-1" />
@@ -84,6 +87,6 @@
       </div>
     </div>
   </div>
-  <script type="module" src="game.js?v=toon1"></script>
+  <script type="module" src="game.js?v=turns54"></script>
 </body>
 </html>

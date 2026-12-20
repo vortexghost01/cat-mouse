@@ -18,6 +18,8 @@ const touchLayer = document.getElementById("touch-layer");
 const hapticDrag = document.getElementById("haptic-drag");
 const muteBtn = document.getElementById("btn-mute");
 const pauseBtn = document.getElementById("btn-pause");
+const turnPrompt = document.getElementById("turn-prompt");
+const roomLabel = document.getElementById("room-name");
 
 const BEST_KEY = "pounce-gap-best";
 const MUTE_KEY = "pounce-gap-mute";
@@ -34,7 +36,19 @@ const ROLL_TIME = 0.62;
 const LANE_BLEND = 14;
 const CAT_GAP = 3.3;
 const FACE_FORWARD = Math.PI / 2;
-
+const TURN_LEAD = 1.35;
+const TURN_COMMIT_PAST = 1.9;
+const TURN_MISS_PAST = 2.05;
+const ROOM_ORDER = ["hallway", "kitchen", "living", "bedroom", "bathroom", "dining"];
+const DIRS = [
+  { dx: 0, dz: -1, yaw: Math.PI / 2 },
+  { dx: 1, dz: 0, yaw: 0 },
+  { dx: 0, dz: 1, yaw: -Math.PI / 2 },
+  { dx: -1, dz: 0, yaw: Math.PI },
+];
+const query = new URLSearchParams(location.search);
+const autoTurn = query.has("autoturn");
+const autoAssistOn = autoTurn || query.has("assist");
 let viewW = 0;
 let viewH = 0;
 let muted = localStorage.getItem(MUTE_KEY) === "1";
@@ -51,6 +65,10 @@ const state = {
   mouse: null,
   cat: null,
   segments: new Map(),
+  path: [],
+  gen: null,
+  room: "hallway",
+  camYaw: FACE_FORWARD,
   particles: [],
   shake: 0,
   time: 0,
@@ -138,6 +156,28 @@ function clamp(v, a, b) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+function angleDelta(a, b) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function forwardOf(yaw) {
+  return { x: Math.cos(yaw), z: -Math.sin(yaw) };
+}
+
+function rightOf(yaw) {
+  return { x: Math.sin(yaw), z: Math.cos(yaw) };
 }
 
 function hash2(a, b) {
@@ -256,6 +296,46 @@ const textures = {
     }
     paintNoise(ctx, size, "#e2c8a4", 120, 0.14, 2);
   }),
+  tile: makeTexture((ctx, size) => {
+    const cell = size / 8;
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#f4f7fb" : "#d5dee8";
+        ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+    ctx.strokeStyle = "rgba(120, 140, 160, 0.35)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * cell, 0);
+      ctx.lineTo(i * cell, size);
+      ctx.moveTo(0, i * cell);
+      ctx.lineTo(size, i * cell);
+      ctx.stroke();
+    }
+    paintNoise(ctx, size, "#9aa8b8", 80, 0.08, 2);
+  }, 512),
+  carpet: makeTexture((ctx, size) => {
+    ctx.fillStyle = "#c45c4a";
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#a33f38";
+    for (let y = 0; y < size; y += 16) ctx.fillRect(0, y, size, 3);
+    ctx.strokeStyle = "rgba(255, 214, 170, 0.28)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(18, 18, size - 36, size - 36);
+    paintNoise(ctx, size, "#7a2e28", 260, 0.16, 2);
+  }, 512),
+  bath: makeTexture((ctx, size) => {
+    const cell = size / 6;
+    for (let y = 0; y < 6; y++) {
+      for (let x = 0; x < 6; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? "#e7f6ff" : "#8ecae6";
+        ctx.fillRect(x * cell, y * cell, cell - 1, cell - 1);
+      }
+    }
+    paintNoise(ctx, size, "#5aa0c4", 70, 0.1, 2);
+  }, 512),
   fabric: makeTexture((ctx, size) => {
     ctx.fillStyle = "#c45c4a";
     ctx.fillRect(0, 0, size, size);
@@ -274,11 +354,43 @@ const textures = {
 textures.floor.repeat.set(1.4, 1.4);
 textures.wall.repeat.set(1.2, 1.6);
 textures.fabric.repeat.set(2, 2);
+textures.tile.repeat.set(1.6, 1.6);
+textures.carpet.repeat.set(1.3, 1.3);
+textures.bath.repeat.set(1.5, 1.5);
 
 const floorMat = new THREE.MeshToonMaterial({ map: textures.floor, gradientMap: toonGradient, color: 0xffe0b0 });
 const wallMat = new THREE.MeshToonMaterial({ map: textures.wall, gradientMap: toonGradient, color: 0xfff4e4 });
 const woodMat = new THREE.MeshToonMaterial({ map: textures.wood, gradientMap: toonGradient, color: 0xffd2a0 });
 const fabricMat = new THREE.MeshToonMaterial({ map: textures.fabric, gradientMap: toonGradient, color: 0xff8d7a });
+const tileMat = new THREE.MeshToonMaterial({ map: textures.tile, gradientMap: toonGradient, color: 0xffffff });
+const carpetMat = new THREE.MeshToonMaterial({ map: textures.carpet, gradientMap: toonGradient, color: 0xffd0c4 });
+const bathMat = new THREE.MeshToonMaterial({ map: textures.bath, gradientMap: toonGradient, color: 0xffffff });
+const bedroomFloorMat = new THREE.MeshToonMaterial({ map: textures.carpet, gradientMap: toonGradient, color: 0xe9d5ff });
+
+const ROOMS = {
+  hallway: { floor: floorMat, wall: 0xfff4e4, trim: 0xf7f1e6, stripe: 0xffb703, door: 0x7c3aed },
+  kitchen: { floor: tileMat, wall: 0xf4f8fc, trim: 0xe7eef5, stripe: 0xff6b6b, door: 0xf97316 },
+  living: { floor: carpetMat, wall: 0xffe6cc, trim: 0xf6d7b0, stripe: 0xffb703, door: 0xb45309 },
+  bedroom: { floor: bedroomFloorMat, wall: 0xf6eeff, trim: 0xeadcff, stripe: 0xc4b5fd, door: 0x7c3aed },
+  bathroom: { floor: bathMat, wall: 0xeaf7ff, trim: 0xd7eefb, stripe: 0x38bdf8, door: 0x0284c7 },
+  dining: { floor: floorMat, wall: 0xffe8cf, trim: 0xf3d2a8, stripe: 0xd97706, door: 0x9a3412 },
+};
+
+function roomLook(name) {
+  return ROOMS[name] || ROOMS.hallway;
+}
+
+const wallMats = new Map();
+function wallMaterial(look) {
+  if (!wallMats.has(look.wall)) {
+    wallMats.set(look.wall, new THREE.MeshToonMaterial({
+      map: textures.wall,
+      gradientMap: toonGradient,
+      color: look.wall,
+    }));
+  }
+  return wallMats.get(look.wall);
+}
 
 function mesh(geo, color, opts = {}) {
   const m = new THREE.Mesh(geo, mat(color, opts));
@@ -556,104 +668,141 @@ function makeFrame(side) {
 
 function seedLights() {
   lightGroup.clear();
-  for (let i = 0; i < 8; i++) lightGroup.add(makeLight(-4 - i * 5));
 }
 
 function laneX(lane) {
   return LANES[lane];
 }
 
-function worldZ(distance) {
-  return -distance;
+function cellKey(gx, gz) {
+  return gx + "," + gz;
 }
 
-function obstacleMesh(kind) {
-  if (kind === "jump") return Math.random() < 0.5 ? makeBooks() : makeChair();
+function obstacleMesh(kind, room) {
+  if (kind === "jump") {
+    if (room === "kitchen") return makeChair();
+    if (room === "bedroom") return makeBooks();
+    return Math.random() < 0.5 ? makeBooks() : makeChair();
+  }
   if (kind === "roll") return makeTable();
-  if (kind === "block") return Math.random() < 0.55 ? makeSofa() : makeCabinet();
+  if (kind === "block") {
+    if (room === "kitchen" || room === "bathroom") return makeCabinet();
+    if (room === "living" || room === "bedroom") return makeSofa();
+    return Math.random() < 0.55 ? makeSofa() : makeCabinet();
+  }
   const pit = new THREE.Group();
   addBox(pit, 0x2a2118, 1.15, 0.08, 1.7, 0, -0.02, 0, { cast: false });
   addBox(pit, 0x1a140f, 1.02, 0.2, 1.55, 0, -0.16, 0, { cast: false });
   return pit;
 }
 
-function buildSegment(index) {
-  const group = new THREE.Group();
-  const z0 = index * SEG_LEN;
-  group.position.z = worldZ(z0 + SEG_LEN / 2);
-
-  const floor = new THREE.Mesh(geos.box, floorMat);
-  floor.scale.set(5.2, 0.16, SEG_LEN);
-  floor.position.y = -0.08;
+function addFloor(group, material, sx, sz, x, z) {
+  const floor = new THREE.Mesh(geos.box, material);
+  floor.scale.set(sx, 0.16, sz);
+  floor.position.set(x, -0.08, z);
   floor.receiveShadow = true;
   group.add(floor);
-
-  for (const x of [-2.35, 2.35]) {
-    addBox(group, 0xffb703, 0.1, 0.05, SEG_LEN, x, 0.025, 0, { cast: false });
-  }
-  for (const x of [-LANE_W / 2, LANE_W / 2]) {
-    addBox(group, 0xfff1c9, 0.05, 0.025, SEG_LEN * 0.92, x, 0.025, 0, { cast: false });
-  }
-
-  for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(geos.box, wallMat);
-    wall.scale.set(0.28, 4.6, SEG_LEN);
-    wall.position.set(side * 3.15, 2.2, 0);
-    wall.receiveShadow = true;
-    group.add(wall);
-    addBox(group, 0xf7f1e6, 0.36, 0.18, SEG_LEN, side * 3.12, 0.09, 0, { cast: false });
-    addBox(group, 0xf7f1e6, 0.34, 0.1, SEG_LEN, side * 3.12, 4.42, 0, { cast: false });
-    if (hash2(index, side + 3) > 0.62) {
-      addBox(group, 0x7c3aed, 0.08, 1.7, 0.78, side * 2.98, 0.95, 0);
-      addBox(group, 0xc4b5fd, 0.03, 1.5, 0.62, side * 2.93, 0.95, 0);
-      addSphere(group, 0xd6b25e, 0.025, side * 2.9, 0.95, 0.22, { metal: 0.5, rough: 0.3 });
-    } else if (hash2(index, side + 8) > 0.48) {
-      const plant = makePlant();
-      plant.position.set(side * 2.55, 0, 0.6);
-      plant.scale.setScalar(0.9);
-      group.add(plant);
-    }
-    if (hash2(index, side + 14) > 0.55) {
-      const frame = makeFrame(side);
-      frame.position.set(side * 2.98, 2.15, -0.4);
-      group.add(frame);
-    }
-  }
-
-  const obstacles = [];
-  if (index >= 5) {
-    const specs = patternFor(index);
-    for (const spec of specs) {
-      const meshObj = obstacleMesh(spec.kind);
-      const localZ = spec.z - (z0 + SEG_LEN / 2);
-      meshObj.position.set(laneX(spec.lane), spec.kind === "gap" ? 0 : 0, -localZ);
-      group.add(meshObj);
-      obstacles.push({
-        kind: spec.kind,
-        lane: spec.lane,
-        z: spec.z,
-        depth: spec.kind === "gap" ? 1.7 : spec.kind === "roll" ? 1.05 : 0.85,
-        hit: false,
-      });
-    }
-  }
-
-  scene.add(group);
-  return { index, group, obstacles };
+  return floor;
 }
 
-function patternFor(index) {
-  const dist = index * SEG_LEN;
+function addPathFloor(group, material, width, length, x, z, yaw, y) {
+  const floor = new THREE.Mesh(geos.box, material);
+  floor.scale.set(width, 0.16, length);
+  floor.position.set(x, y, z);
+  floor.rotation.y = yaw - Math.PI / 2;
+  floor.receiveShadow = true;
+  group.add(floor);
+  return floor;
+}
+
+function addWallRun(group, look, x, z, sx, sz) {
+  const wall = new THREE.Mesh(geos.box, wallMaterial(look));
+  wall.scale.set(sx, 4.6, sz);
+  wall.position.set(x, 2.2, z);
+  wall.receiveShadow = true;
+  group.add(wall);
+  const alongZ = sz >= sx;
+  addBox(group, look.trim, alongZ ? 0.36 : sx, 0.18, alongZ ? sz : 0.36, x, 0.09, z, { cast: false });
+  addBox(group, look.trim, alongZ ? 0.34 : sx * 0.96, 0.1, alongZ ? sz : 0.34, x, 4.42, z, { cast: false });
+}
+
+function addLaneMarks(group, look, length, z = 0) {
+  for (const x of [-2.35, 2.35]) addBox(group, look.stripe, 0.1, 0.05, length, x, 0.025, z, { cast: false });
+  for (const x of [-LANE_W / 2, LANE_W / 2]) addBox(group, 0xfff1c9, 0.05, 0.025, length * 0.92, x, 0.025, z, { cast: false });
+}
+
+function addRoomDecor(group, room, index, side) {
+  const x = side * 2.55;
+  if (room === "kitchen") {
+    addBox(group, 0xf8fafc, 0.7, 0.92, 1.5, side * 2.62, 0.46, 0.2, { outline: true });
+    addBox(group, 0xcbd5e1, 0.74, 0.08, 1.54, side * 2.62, 0.94, 0.2);
+    if (hash2(index, side + 4) > 0.45) addBox(group, 0xe2e8f0, 0.62, 1.7, 0.7, side * 2.58, 0.85, -0.9, { outline: true });
+    return;
+  }
+  if (room === "living") {
+    addBox(group, 0x1f2937, 0.12, 0.7, 1.15, side * 2.95, 1.35, 0, { outline: true });
+    addBox(group, 0x38bdf8, 0.04, 0.52, 0.92, side * 2.88, 1.35, 0, { cast: false });
+    const plant = makePlant();
+    plant.position.set(x, 0, 0.85);
+    plant.scale.setScalar(0.85);
+    group.add(plant);
+    return;
+  }
+  if (room === "bedroom") {
+    addBox(group, 0xf8fafc, 0.85, 0.28, 1.45, side * 2.5, 0.28, 0.15, { outline: true });
+    addBox(group, 0xc4b5fd, 0.78, 0.1, 1.2, side * 2.5, 0.46, 0.2);
+    addBox(group, 0xfde68a, 0.34, 0.12, 0.28, side * 2.42, 0.52, 0.62);
+    return;
+  }
+  if (room === "bathroom") {
+    addBox(group, 0xf8fafc, 0.78, 0.42, 1.35, side * 2.52, 0.28, 0.1, { outline: true });
+    addBox(group, 0x7dd3fc, 0.62, 0.08, 1.15, side * 2.52, 0.5, 0.1, { cast: false });
+    addCyl(group, 0xe2e8f0, 0.16, 0.42, side * 2.55, 0.28, -0.95);
+    return;
+  }
+  if (room === "dining") {
+    addBox(group, 0x92400e, 0.7, 0.08, 1.2, side * 2.5, 0.78, 0);
+    addCyl(group, 0x7c2d12, 0.04, 0.74, side * 2.5, 0.37, 0.4);
+    addCyl(group, 0x7c2d12, 0.04, 0.74, side * 2.5, 0.37, -0.4);
+    return;
+  }
+  if (hash2(index, side + 3) > 0.62) {
+    addBox(group, roomLook(room).door, 0.08, 1.7, 0.78, side * 2.98, 0.95, 0);
+    addBox(group, 0xc4b5fd, 0.03, 1.5, 0.62, side * 2.93, 0.95, 0);
+    addSphere(group, 0xd6b25e, 0.025, side * 2.9, 0.95, 0.22);
+  } else if (hash2(index, side + 8) > 0.48) {
+    const plant = makePlant();
+    plant.position.set(x, 0, 0.6);
+    plant.scale.setScalar(0.9);
+    group.add(plant);
+  }
+  if (hash2(index, side + 14) > 0.55) {
+    const frame = makeFrame(side);
+    frame.position.set(side * 2.98, 2.15, -0.4);
+    group.add(frame);
+  }
+}
+
+function addChevron(group, dir, z) {
+  const sign = dir === "left" ? 1 : -1;
+  for (let i = 0; i < 3; i++) {
+    const mark = addBox(group, 0xffe14a, 0.42, 0.05, 0.16, sign * (0.15 + i * 0.28), 0.04, z + i * 0.22, { cast: false });
+    mark.rotation.y = sign * 0.7;
+  }
+}
+
+function patternFor(chunk) {
+  const dist = chunk.s0;
   const difficulty = clamp((dist - 20) / 220, 0, 1);
   const safe = randInt(0, 2);
   const specs = [];
-  const z = index * SEG_LEN + SEG_LEN * 0.5;
+  const s = chunk.s0 + SEG_LEN * 0.5;
   const kinds = ["jump", "roll", "block", "gap"];
 
   const place = (lane, kind) => {
     if (lane === safe && kind === "block") kind = difficulty > 0.35 && Math.random() < 0.55 ? "jump" : "roll";
     if (lane === safe && kind === "gap" && difficulty < 0.25) return;
-    specs.push({ lane, kind, z });
+    specs.push({ lane, kind, s });
   };
 
   if (Math.random() < 0.42 + difficulty * 0.25) place(safe, kinds[randInt(0, difficulty > 0.4 ? 3 : 1)]);
@@ -665,13 +814,350 @@ function patternFor(index) {
   return specs;
 }
 
+function buildStraight(chunk) {
+  const group = new THREE.Group();
+  const look = roomLook(chunk.room);
+  group.position.set(chunk.cx, 0, chunk.cz);
+  group.rotation.y = chunk.yaw - Math.PI / 2;
+  addFloor(group, look.floor, 5.2, SEG_LEN, 0, 0);
+  addLaneMarks(group, look, SEG_LEN);
+  for (const side of [-1, 1]) {
+      addWallRun(group, look, side * 3.15, 0, 0.28, SEG_LEN);
+    addRoomDecor(group, chunk.room, chunk.index, side);
+  }
+  const lamp = makeLight(0);
+  lamp.position.set(0, 6.55, 0);
+  group.add(lamp);
+
+  const obstacles = [];
+  for (const spec of chunk.specs) {
+    const meshObj = obstacleMesh(spec.kind, chunk.room);
+    const localZ = -(spec.s - (chunk.s0 + SEG_LEN / 2));
+    meshObj.position.set(laneX(spec.lane), 0, localZ);
+    group.add(meshObj);
+    obstacles.push({
+      kind: spec.kind,
+      lane: spec.lane,
+      s: spec.s,
+      depth: spec.kind === "gap" ? 1.7 : spec.kind === "roll" ? 1.05 : 0.85,
+      hit: false,
+    });
+  }
+  scene.add(group);
+  return { index: chunk.index, group, obstacles };
+}
+
+function addWorldWall(group, look, x, z, yaw, length, thickness = 0.34) {
+  const wall = new THREE.Mesh(geos.box, wallMaterial(look));
+  wall.scale.set(thickness, 4.6, length);
+  wall.position.set(x, 2.2, z);
+  wall.rotation.y = yaw - Math.PI / 2;
+  wall.receiveShadow = true;
+  group.add(wall);
+  const base = addBox(group, look.trim, thickness + 0.05, 0.18, length, x, 0.09, z, { cast: false });
+  base.rotation.y = yaw - Math.PI / 2;
+  const cap = addBox(group, look.trim, thickness + 0.02, 0.1, length * 0.96, x, 4.42, z, { cast: false });
+  cap.rotation.y = yaw - Math.PI / 2;
+}
+
+function turnSide(chunk) {
+  return chunk.turn === "right" ? 1 : -1;
+}
+
+function turnArc(chunk) {
+  const radius = SEG_LEN * 0.5;
+  const f0 = forwardOf(chunk.yaw);
+  const enter = { x: chunk.cx - f0.x * radius, z: chunk.cz - f0.z * radius };
+  const side = turnSide(chunk);
+  const r0 = rightOf(chunk.yaw);
+  return {
+    radius,
+    side,
+    center: { x: enter.x + r0.x * radius * side, z: enter.z + r0.z * radius * side },
+  };
+}
+
+function sampleTurn(chunk, local) {
+  const t = clamp(local / SEG_LEN, 0, 1);
+  const arc = turnArc(chunk);
+  const yaw = chunk.yaw + angleDelta(chunk.yaw, chunk.yawOut) * t;
+  const side = rightOf(yaw);
+  return {
+    x: arc.center.x - side.x * arc.radius * arc.side,
+    z: arc.center.z - side.z * arc.radius * arc.side,
+    yaw,
+    room: t < 0.38 ? chunk.room : chunk.roomOut,
+    chunk,
+  };
+}
+
+function buildTurn(chunk) {
+  const group = new THREE.Group();
+  const incoming = roomLook(chunk.room);
+  const outgoing = roomLook(chunk.roomOut);
+  const arc = turnArc(chunk);
+  const exit = forwardOf(chunk.yawOut);
+  const enter = forwardOf(chunk.yaw);
+  const half = SEG_LEN * 0.5;
+  // Keep each arm inside its cell so neighboring room floors do not z-fight.
+  addPathFloor(
+    group,
+    incoming.floor,
+    6.35,
+    half + 0.12,
+    chunk.cx - enter.x * half * 0.5,
+    chunk.cz - enter.z * half * 0.5,
+    chunk.yaw,
+    -0.074,
+  );
+  addPathFloor(
+    group,
+    outgoing.floor,
+    6.35,
+    half + 0.12,
+    chunk.cx + exit.x * half * 0.5,
+    chunk.cz + exit.z * half * 0.5,
+    chunk.yawOut,
+    -0.07,
+  );
+  addPathFloor(group, outgoing.floor, 3.4, 3.4, chunk.cx, chunk.cz, chunk.yawOut, -0.066);
+
+  const steps = 8;
+  for (let i = 0; i < steps; i++) {
+    const a = sampleTurn(chunk, (i / steps) * SEG_LEN);
+    const b = sampleTurn(chunk, ((i + 1) / steps) * SEG_LEN);
+    const yaw = a.yaw + angleDelta(a.yaw, b.yaw) * 0.5;
+    const side = rightOf(yaw);
+    const mx = (a.x + b.x) * 0.5;
+    const mz = (a.z + b.z) * 0.5;
+    const outer = -arc.side * 3.15;
+    const inner = arc.side * 1.58;
+    const outerLen = Math.hypot(b.x - a.x, b.z - a.z) * (1 + 3.15 / arc.radius) + 0.16;
+    const innerLen = Math.hypot(b.x - a.x, b.z - a.z) * Math.max(0.35, 1 - 1.58 / arc.radius) + 0.16;
+    const look = i < steps * 0.55 ? incoming : outgoing;
+    addWorldWall(group, look, mx + side.x * outer, mz + side.z * outer, yaw, outerLen);
+    addWorldWall(group, look, mx + side.x * inner, mz + side.z * inner, yaw, innerLen, 0.3);
+  }
+
+  const fill = addBox(group, incoming.wall, 1.05, 4.6, 1.05, arc.center.x, 2.2, arc.center.z, { cast: true });
+  fill.material = wallMaterial(incoming);
+
+  const ahead = forwardOf(chunk.yaw);
+  addWorldWall(
+    group,
+    incoming,
+    chunk.cx + ahead.x * 2.2,
+    chunk.cz + ahead.z * 2.2,
+    chunk.yaw - Math.PI / 2,
+    5.3,
+  );
+
+  for (let i = 0; i < 3; i++) {
+    const pose = sampleTurn(chunk, 0.35 + i * 0.32);
+    const side = rightOf(pose.yaw);
+    const mark = addBox(
+      group,
+      0xffe14a,
+      0.16,
+      0.05,
+      0.4,
+      pose.x + side.x * arc.side * 0.2,
+      0.04,
+      pose.z + side.z * arc.side * 0.2,
+      { cast: false },
+    );
+    mark.rotation.y = pose.yaw - Math.PI / 2 + arc.side * 0.65;
+  }
+
+  const exitSide = rightOf(chunk.yawOut);
+  addBox(group, outgoing.door, 0.2, 2.4, 0.2, chunk.cx + exit.x * 1.7 + exitSide.x * 2.15, 1.2, chunk.cz + exit.z * 1.7 + exitSide.z * 2.15, { outline: true });
+  addBox(group, outgoing.door, 0.2, 2.4, 0.2, chunk.cx + exit.x * 1.7 - exitSide.x * 2.15, 1.2, chunk.cz + exit.z * 1.7 - exitSide.z * 2.15, { outline: true });
+
+  const lamp = makeLight(0);
+  lamp.position.set(chunk.cx, 6.55, chunk.cz);
+  group.add(lamp);
+  scene.add(group);
+  return { index: chunk.index, group, obstacles: [] };
+}
+
+function buildSegment(index) {
+  const chunk = state.path[index];
+  if (!chunk) return { index, group: new THREE.Group(), obstacles: [] };
+  return chunk.kind === "turn" ? buildTurn(chunk) : buildStraight(chunk);
+}
+
+function cellCenter(gx, gz) {
+  return { x: gx * SEG_LEN, z: gz * SEG_LEN };
+}
+
+function openCell(gx, gz) {
+  return !state.gen.occupied.has(cellKey(gx, gz));
+}
+
+function chooseStep() {
+  const gen = state.gen;
+  const leftDir = (gen.dir + 3) % 4;
+  const rightDir = (gen.dir + 1) % 4;
+  const ahead = DIRS[gen.dir];
+  const left = DIRS[leftDir];
+  const right = DIRS[rightDir];
+  const canStraight = openCell(gen.gx + ahead.dx, gen.gz + ahead.dz);
+  const canLeft = openCell(gen.gx + left.dx, gen.gz + left.dz);
+  const canRight = openCell(gen.gx + right.dx, gen.gz + right.dz);
+  const wantTurn = gen.index >= 5 && gen.sinceTurn >= 3 && (gen.sinceTurn >= 6 || Math.random() < 0.5);
+  if (wantTurn && (canLeft || canRight)) {
+    if (canLeft && canRight) return Math.random() < 0.5 ? "left" : "right";
+    return canLeft ? "left" : "right";
+  }
+  if (canStraight) return "straight";
+  if (canLeft || canRight) {
+    if (canLeft && canRight) return Math.random() < 0.5 ? "left" : "right";
+    return canLeft ? "left" : "right";
+  }
+  return "straight";
+}
+
+function appendChunk() {
+  const gen = state.gen;
+  const step = chooseStep();
+  const dir = DIRS[gen.dir];
+  const center = cellCenter(gen.gx, gen.gz);
+  const index = gen.index;
+  const s0 = index * SEG_LEN;
+  const chunk = {
+    index,
+    kind: step === "straight" ? "straight" : "turn",
+    turn: step === "straight" ? null : step,
+    room: ROOM_ORDER[gen.room],
+    roomOut: ROOM_ORDER[gen.room],
+    gx: gen.gx,
+    gz: gen.gz,
+    cx: center.x,
+    cz: center.z,
+    yaw: dir.yaw,
+    yawOut: dir.yaw,
+    s0,
+    s1: s0 + SEG_LEN,
+    sCorner: s0 + (step === "straight" ? SEG_LEN * 0.5 : 1.15),
+    specs: [],
+  };
+  gen.occupied.add(cellKey(gen.gx, gen.gz));
+  if (chunk.kind === "straight") {
+    const prev = state.path[index - 1];
+    const safeStraight = index >= 6 && (!prev || prev.kind !== "turn");
+    if (safeStraight) chunk.specs = patternFor(chunk);
+    gen.gx += dir.dx;
+    gen.gz += dir.dz;
+    gen.sinceTurn += 1;
+  } else {
+    // Keep the approach clear so a turn swipe is not also a lane change.
+    for (let back = 1; back <= 3; back++) {
+      const prev = state.path[index - back];
+      if (!prev || prev.kind !== "straight" || !prev.specs.length) continue;
+      prev.specs = [];
+      const built = state.segments.get(prev.index);
+      if (built) {
+        scene.remove(built.group);
+        state.segments.delete(prev.index);
+      }
+    }
+    const nextRoom = (gen.room + 1) % ROOM_ORDER.length;
+    chunk.roomOut = ROOM_ORDER[nextRoom];
+    const nextDir = step === "left" ? (gen.dir + 3) % 4 : (gen.dir + 1) % 4;
+    const out = DIRS[nextDir];
+    chunk.yawOut = out.yaw;
+    gen.dir = nextDir;
+    gen.gx += out.dx;
+    gen.gz += out.dz;
+    gen.room = nextRoom;
+    gen.sinceTurn = 0;
+  }
+  gen.index += 1;
+  state.path.push(chunk);
+}
+
+function resetPath() {
+  state.path = [];
+  state.gen = {
+    gx: 0,
+    gz: 0,
+    dir: 0,
+    room: 0,
+    index: 0,
+    sinceTurn: 0,
+    occupied: new Set(),
+  };
+  state.room = "hallway";
+  ensurePath(SEG_AHEAD * SEG_LEN);
+}
+
+function ensurePath(distance) {
+  if (!state.gen) resetPath();
+  const need = Math.floor(distance / SEG_LEN) + SEG_AHEAD + 2;
+  while (state.path.length <= need) appendChunk();
+}
+
+function chunkAt(distance) {
+  ensurePath(Math.max(0, distance) + SEG_LEN);
+  if (distance < 0) return state.path[0];
+  const index = Math.min(state.path.length - 1, Math.floor(distance / SEG_LEN));
+  return state.path[index];
+}
+
+function samplePath(distance, missedYaw) {
+  const chunk = chunkAt(distance);
+  const local = distance - chunk.s0;
+  const along = local - SEG_LEN * 0.5;
+  // A missed turn keeps the runner on the incoming straight, including the
+  // look-ahead that would otherwise sample the next, already-turned chunk.
+  if (missedYaw && state.mouse) {
+    const miss = openMissedTurn();
+    if (miss && distance >= miss.s0) {
+      const f = forwardOf(miss.yaw);
+      const straight = distance - miss.s0 - SEG_LEN * 0.5;
+      return {
+        x: miss.cx + f.x * straight,
+        z: miss.cz + f.z * straight,
+        yaw: miss.yaw,
+        room: miss.room,
+        chunk: miss,
+      };
+    }
+  }
+  if (chunk.kind === "turn" && chunk.taken) return sampleTurn(chunk, local);
+  const f = forwardOf(chunk.yaw);
+  return {
+    x: chunk.cx + f.x * along,
+    z: chunk.cz + f.z * along,
+    yaw: chunk.yaw,
+    room: chunk.room,
+    chunk,
+  };
+}
+
+function worldPose(distance, lateral, missed) {
+  const sample = samplePath(distance, missed);
+  const side = rightOf(sample.yaw);
+  const local = distance - sample.chunk.s0;
+  const onTurn = sample.chunk.kind === "turn" && local > 0.05 && local < SEG_LEN - 0.05 && !missed;
+  const lat = onTurn ? lateral * 0.2 : lateral;
+  return {
+    x: sample.x + side.x * lat,
+    z: sample.z + side.z * lat,
+    yaw: sample.yaw,
+    room: sample.room,
+    chunk: sample.chunk,
+  };
+}
+
 function clearSegments() {
   for (const segment of state.segments.values()) scene.remove(segment.group);
   state.segments.clear();
 }
 
 function ensureSegments(distance) {
-  const here = Math.floor(distance / SEG_LEN);
+  ensurePath(distance + SEG_AHEAD * SEG_LEN);
+  const here = Math.max(0, Math.floor(distance / SEG_LEN));
   const min = Math.max(0, here - SEG_BEHIND);
   const max = here + SEG_AHEAD;
   for (let i = min; i <= max; i++) {
@@ -692,11 +1178,15 @@ function resetRun() {
   state.speed = BASE_SPEED;
   state.shake = 0;
   state.particles = [];
+  state.camYaw = FACE_FORWARD;
+  resetPath();
   state.mouse = {
     lane: 1,
     x: 0,
-    z: 0,
+    s: 0,
     y: 0,
+    yaw: FACE_FORWARD,
+    committed: -1,
     jumping: false,
     jumpT: 0,
     rolling: false,
@@ -704,13 +1194,58 @@ function resetRun() {
     invuln: 0,
     stumble: 0,
   };
-  state.cat = { x: 0, z: -CAT_GAP, gap: CAT_GAP };
+  state.cat = { x: 0, s: -CAT_GAP, gap: CAT_GAP, yaw: FACE_FORWARD };
   ensureSegments(0);
+  hideTurnPrompt();
+  if (roomLabel) roomLabel.textContent = "Hallway";
   updateHud();
 }
 
 function canAct() {
   return state.mode === "play" && !state.paused && state.mouse;
+}
+
+function hideTurnPrompt() {
+  if (turnPrompt) turnPrompt.classList.add("hidden");
+}
+
+function turnWindow() {
+  return Math.min(13.2, Math.max(11.8, state.speed * TURN_LEAD));
+}
+
+function activeTurn() {
+  const m = state.mouse;
+  if (!m || state.mode !== "play") return null;
+  ensurePath(m.s + turnWindow() + SEG_LEN);
+  const here = Math.max(0, Math.floor(m.s / SEG_LEN));
+  const span = Math.ceil(turnWindow() / SEG_LEN) + 2;
+  for (let i = here; i <= here + span; i++) {
+    const chunk = state.path[i];
+    if (!chunk || chunk.kind !== "turn") continue;
+    if (m.s > chunk.sCorner + TURN_COMMIT_PAST) continue;
+    if (chunk.sCorner - m.s <= turnWindow()) return chunk;
+  }
+  return null;
+}
+
+function showTurnPrompt(turn) {
+  if (!turnPrompt) return;
+  if (!turn || (state.mouse && state.mouse.committed === turn.index)) {
+    turnPrompt.classList.add("hidden");
+    return;
+  }
+  turnPrompt.textContent = turn.turn === "left" ? "Swipe left to turn" : "Swipe right to turn";
+  turnPrompt.classList.remove("hidden");
+}
+
+function commitTurn(turn) {
+  const m = state.mouse;
+  if (!m || !turn || m.committed === turn.index) return;
+  m.committed = turn.index;
+  turn.taken = true;
+  sfx("hop");
+  haptic("hop");
+  hideTurnPrompt();
 }
 
 function shiftLane(dir) {
@@ -720,6 +1255,19 @@ function shiftLane(dir) {
   state.mouse.lane = next;
   sfx("hop");
   haptic("hop");
+}
+
+function steer(dir) {
+  if (!canAct()) return;
+  const turn = activeTurn();
+  if (turn) {
+    if (state.mouse.committed === turn.index) return;
+    const want = turn.turn === "left" ? -1 : 1;
+    if (dir === want) commitTurn(turn);
+    else die("The mouse turned the wrong way.");
+    return;
+  }
+  shiftLane(dir);
 }
 
 function jump() {
@@ -761,7 +1309,7 @@ function stumble(reason) {
 function nearbyObstacles() {
   const m = state.mouse;
   const found = [];
-  const here = Math.floor(m.z / SEG_LEN);
+  const here = Math.floor(m.s / SEG_LEN);
   for (let i = here - 1; i <= here + 1; i++) {
     const segment = state.segments.get(i);
     if (!segment) continue;
@@ -770,12 +1318,89 @@ function nearbyObstacles() {
   return found;
 }
 
+function obstacleThreatens(obstacle, m) {
+  return obstacle.lane === m.lane || Math.abs(m.x - laneX(obstacle.lane)) < 0.72;
+}
+
+function laneBusy(lane, m, within) {
+  for (const obstacle of nearbyObstacles()) {
+    if (obstacle.hit || obstacle.lane !== lane) continue;
+    const ahead = obstacle.s - m.s;
+    if (ahead > -0.4 && ahead < within) return true;
+  }
+  return false;
+}
+
+function openLane(m, within) {
+  const options = [m.lane - 1, m.lane + 1, m.lane - 2, m.lane + 2];
+  for (const lane of options) {
+    if (lane < 0 || lane > 2 || lane === m.lane) continue;
+    if (!laneBusy(lane, m, within)) return lane;
+  }
+  return null;
+}
+
+function autoAssist() {
+  const m = state.mouse;
+  if (!m) return;
+  let next = null;
+  for (const obstacle of nearbyObstacles()) {
+    if (obstacle.hit) continue;
+    const ahead = obstacle.s - m.s;
+    if (ahead < -0.15 || ahead > 5.2) continue;
+    if (!obstacleThreatens(obstacle, m)) continue;
+    if (!next || ahead < next.s - m.s) next = obstacle;
+  }
+  if (!next) return;
+  const ahead = next.s - m.s;
+  const hitIn = ahead / Math.max(state.speed, 1);
+  if (next.kind === "block") {
+    const lane = openLane(m, 3.4);
+    if (lane != null) shiftLane(lane - m.lane);
+    return;
+  }
+  if (next.kind === "jump" || next.kind === "gap") {
+    // A late lane change can put a gap under the mouse before a jump can clear it.
+    if (!m.jumping && ahead < 1.15) {
+      const lane = openLane(m, 2.6);
+      if (lane != null) {
+        shiftLane(lane - m.lane);
+        return;
+      }
+    }
+    if (!m.jumping && hitIn < JUMP_TIME * 0.72) jump();
+    return;
+  }
+  if (next.kind === "roll" && !m.rolling && !m.jumping && hitIn < ROLL_TIME * 0.8) roll();
+}
+
+function openMissedTurn() {
+  const m = state.mouse;
+  if (!m) return null;
+  const chunk = chunkAt(m.s);
+  if (chunk.kind === "turn" && !chunk.taken && m.s > chunk.sCorner + TURN_MISS_PAST) return chunk;
+  const prev = state.path[chunk.index - 1];
+  // A skipped frame can carry the mouse into the next chunk. That chunk was
+  // generated for the turn, so an untaken corner still has to end the run.
+  if (prev && prev.kind === "turn" && !prev.taken) return prev;
+  return null;
+}
+
+function missedTurn() {
+  return Boolean(openMissedTurn());
+}
+
 function checkHazards() {
   const m = state.mouse;
   if (!m || state.mode !== "play") return;
+  const missed = openMissedTurn();
+  if (missed && (m.s >= missed.s1 || m.s > missed.s0 + 3.78)) {
+    die("The mouse missed the turn.");
+    return;
+  }
   for (const obstacle of nearbyObstacles()) {
     if (obstacle.hit) continue;
-    if (Math.abs(m.z - obstacle.z) > obstacle.depth * 0.5) continue;
+    if (Math.abs(m.s - obstacle.s) > obstacle.depth * 0.5) continue;
     if (Math.abs(m.x - laneX(obstacle.lane)) > 0.62) continue;
     let safe = false;
     if (obstacle.kind === "jump" || obstacle.kind === "gap") safe = m.jumping && m.y > (obstacle.kind === "gap" ? 0.28 : 0.38);
@@ -797,11 +1422,15 @@ function checkHazards() {
 
 function updateRunner(dt) {
   const m = state.mouse;
-  state.speed = Math.min(MAX_SPEED, BASE_SPEED + m.z * 0.012);
+  state.speed = Math.min(MAX_SPEED, BASE_SPEED + m.s * 0.012);
   const pace = m.invuln > 0 ? state.speed * 0.72 : state.speed;
-  m.z += pace * dt;
+  m.s += pace * dt;
   m.x = lerp(m.x, laneX(m.lane), 1 - Math.pow(0.0008, dt * LANE_BLEND));
   if (m.invuln > 0) m.invuln -= dt;
+  const turn = activeTurn();
+  if (autoTurn && turn) commitTurn(turn);
+  if (autoAssistOn) autoAssist();
+  showTurnPrompt(turn);
 
   if (m.jumping) {
     m.jumpT += dt;
@@ -824,11 +1453,18 @@ function updateRunner(dt) {
   }
 
   state.cat.gap = Math.min(CAT_GAP + 0.4, state.cat.gap + dt * 0.18);
-  state.cat.gap -= dt * (0.05 + m.z * 0.00035);
+  state.cat.gap -= dt * (0.05 + m.s * 0.00035);
   state.cat.x = lerp(state.cat.x, m.x, 1 - Math.pow(0.02, dt));
-  state.cat.z = m.z - state.cat.gap;
+  state.cat.s = m.s - state.cat.gap;
 
-  const score = Math.floor(m.z);
+  const pose = worldPose(m.s, m.x, missedTurn());
+  m.yaw = Math.abs(angleDelta(m.yaw, pose.yaw)) > 0.35 ? pose.yaw : lerpAngle(m.yaw, pose.yaw, 1 - Math.pow(0.00001, dt));
+  if (pose.room !== state.room) {
+    state.room = pose.room;
+    if (roomLabel) roomLabel.textContent = pose.room;
+  }
+
+  const score = Math.floor(m.s);
   if (score > state.score) {
     state.score = score;
     if (state.score > state.best) {
@@ -838,7 +1474,7 @@ function updateRunner(dt) {
     updateHud();
   }
 
-  ensureSegments(m.z);
+  ensureSegments(m.s);
   checkHazards();
 
   const closeness = clamp(1 - state.cat.gap / (CAT_GAP + 1.2), 0.08, 1);
@@ -868,8 +1504,9 @@ function syncActors() {
   if (m) {
     const running = state.mode === "play" && !m.jumping && !m.rolling;
     const runBob = running ? Math.abs(Math.sin(state.time * 15)) * 0.08 : 0;
-    mouseRig.root.position.set(m.x, m.y + runBob, worldZ(m.z));
-    mouseRig.root.rotation.y = FACE_FORWARD;
+    const pose = worldPose(m.s, m.x, missedTurn());
+    mouseRig.root.position.set(pose.x, m.y + runBob, pose.z);
+    mouseRig.root.rotation.y = m.yaw;
     mouseRig.root.rotation.z = clamp((laneX(m.lane) - m.x) * 0.35, -0.28, 0.28);
     mouseRig.shadow.position.y = (0.02 - mouseRig.root.position.y) / mouseRig.root.scale.y;
     mouseRig.shadow.scale.set(0.7 + m.y * 0.15, 0.46 + m.y * 0.1, 1);
@@ -890,8 +1527,10 @@ function syncActors() {
   }
   if (state.cat) {
     const bob = Math.abs(Math.sin(state.time * 12)) * 0.045;
-    catRig.root.position.set(state.cat.x, bob, worldZ(state.cat.z));
-    catRig.root.rotation.y = FACE_FORWARD;
+    const catPose = worldPose(state.cat.s, state.cat.x, false);
+    state.cat.yaw = lerpAngle(state.cat.yaw, catPose.yaw, 0.2);
+    catRig.root.position.set(catPose.x, bob, catPose.z);
+    catRig.root.rotation.y = state.cat.yaw;
     swingLegs(catRig, state.time + 0.4, 0.62);
     catRig.body.rotation.z = Math.sin(state.time * 12) * 0.05;
     catRig.tail.rotation.y = Math.sin(state.time * 8) * 0.5;
@@ -932,30 +1571,75 @@ function syncParticles() {
   });
 }
 
+const chaseRay = new THREE.Raycaster();
+const chaseFocus = new THREE.Vector3();
+
+function actorHit(object) {
+  let node = object;
+  while (node) {
+    if (node === mouseRig.root || node === catRig.root) return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+function chaseBlocked(from, to) {
+  const dir = to.clone().sub(from);
+  const dist = dir.length();
+  if (dist < 0.25) return false;
+  chaseRay.set(from, dir.normalize());
+  chaseRay.near = 0.06;
+  chaseRay.far = Math.max(0.08, dist - 0.18);
+  return chaseRay.intersectObjects(scene.children, true).some((hit) => hit.point.y > 0.42 && !actorHit(hit.object));
+}
+
+function placeChaseCamera(m, missed) {
+  const mousePose = worldPose(m.s || 0, (m.x || 0) * 0.4, missed);
+  chaseFocus.set(mousePose.x, 0.92 + (m.y || 0) * 0.28, mousePose.z);
+  let back = 3.05;
+  for (let step = 0; step < 6; step++) {
+    const camPose = worldPose((m.s || 0) - back, 0, missed);
+    camPos.set(camPose.x, 2.78 + (m.y || 0) * 0.12, camPose.z);
+    const ahead = forwardOf(camPose.yaw);
+    const nearWall = chaseBlocked(camPos, new THREE.Vector3(camPos.x + ahead.x * 0.55, camPos.y, camPos.z + ahead.z * 0.55));
+    if (!chaseBlocked(camPos, chaseFocus) && !nearWall) break;
+    back -= 0.32;
+    if (back < 1.45) break;
+  }
+  // Keep the mouse in frame and let the raised camera show the corridor ahead.
+  lookTarget.copy(chaseFocus);
+  state.camYaw = mousePose.yaw;
+  state.camSnap = true;
+}
+
 function updateCamera(dt) {
-  const m = state.mouse || { x: 0, z: 0, y: 0 };
+  const m = state.mouse || { x: 0, s: 0, y: 0, yaw: FACE_FORWARD };
+  const missed = state.mouse ? missedTurn() : false;
+  const pose = worldPose(m.s || 0, 0, missed);
   if (state.mode === "title") {
     const orbit = state.time * 0.22;
-    camPos.set(Math.sin(orbit) * 4.8, 3.4, 6.5);
-    lookTarget.set(0, 0.8, -4);
+    camPos.set(pose.x + Math.sin(orbit) * 4.8, 3.4, pose.z + 6.2 + Math.cos(orbit) * 1.2);
+    lookTarget.set(pose.x, 0.8, pose.z - 4);
+    state.camYaw = pose.yaw;
   } else {
-    camPos.set(m.x * 0.34, 3.25 + m.y * 0.2, worldZ(m.z) + 6.15);
-    lookTarget.set(m.x * 0.46, 0.78 + m.y * 0.12, worldZ(m.z) - 4.8);
+    placeChaseCamera(m, missed);
   }
   if (state.shake > 0) {
     camPos.x += rand(-state.shake, state.shake) * 0.03;
     camPos.y += rand(-state.shake, state.shake) * 0.02;
   }
   const k = 1 - Math.pow(0.0008, dt);
-  camera.position.lerp(camPos, state.mode === "play" ? Math.min(1, k * 1.4) : k);
+  camera.position.lerp(camPos, state.mode === "play" ? (state.camSnap ? 1 : Math.min(1, k * 2.4)) : k);
+  state.camSnap = false;
   camera.lookAt(lookTarget);
-  camTarget.set(m.x, 0.6, worldZ(m.z));
+  camTarget.set(pose.x, 0.6, pose.z);
   sun.position.set(camTarget.x - 5, 12, camTarget.z + 3);
   sun.target.position.copy(camTarget);
   sun.target.updateMatrixWorld();
-  lampLight.position.set(camTarget.x, 5.3, camTarget.z - 1.5);
-  ceiling.position.z = camTarget.z - 8;
-  lightGroup.position.z = Math.floor((-camTarget.z) / 5) * -5;
+  const ahead = forwardOf(pose.yaw);
+  lampLight.position.set(camTarget.x + ahead.x * 1.5, 5.3, camTarget.z + ahead.z * 1.5);
+  ceiling.position.x = camTarget.x;
+  ceiling.position.z = camTarget.z;
 }
 
 function resize() {
@@ -1018,6 +1702,7 @@ function setPlayChrome(visible) {
 function pauseGame() {
   if (state.mode !== "play" || state.paused) return;
   state.paused = true;
+  hideTurnPrompt();
   hud.classList.add("hidden");
   setPlayChrome(false);
   pauseScreen.classList.remove("hidden");
@@ -1037,6 +1722,7 @@ function die(reason) {
   state.mode = "over";
   state.reason = reason;
   state.shake = 10;
+  hideTurnPrompt();
   state.paused = false;
   spawnBurst();
   sfx("die");
@@ -1049,14 +1735,15 @@ function die(reason) {
 }
 
 function spawnBurst() {
-  const m = state.mouse || { x: 0, z: 0 };
+  const m = state.mouse || { x: 0, s: 0 };
+  const pose = worldPose(m.s || 0, m.x || 0, false);
   const palette = [0xffe44d, 0xff4d6d, 0x00e5ff, 0xff9f1c, 0xffffff];
   for (let i = 0; i < 24; i++) {
     const life = rand(0.4, 0.82);
     state.particles.push({
-      x: m.x,
+      x: pose.x,
       y: 0.4,
-      z: worldZ(m.z),
+      z: pose.z,
       vx: rand(-2.4, 2.4),
       vy: rand(1.2, 3.4),
       vz: rand(-2.4, 2.4),
@@ -1082,8 +1769,9 @@ function update(dt) {
   }
   state.particles = state.particles.filter((p) => p.life > 0 && p.y > -0.4);
   if (state.mode === "title" && state.mouse) {
-    state.mouse.z = (state.time * 1.4) % 18;
-    ensureSegments(state.mouse.z + 8);
+    state.mouse.s = (state.time * 1.4) % 18;
+    state.mouse.yaw = worldPose(state.mouse.s, 0, false).yaw;
+    ensureSegments(state.mouse.s + 8);
   }
   if (state.mode !== "play" || state.paused) return;
   updateRunner(dt);
@@ -1106,6 +1794,7 @@ function updateHud() {
 function showTitle() {
   state.mode = "title";
   state.paused = false;
+  hideTurnPrompt();
   titleScreen.classList.add("visible");
   titleScreen.classList.remove("hidden");
   overScreen.classList.add("hidden");
@@ -1129,7 +1818,10 @@ function startPlay() {
   setPlayChrome(true);
   updateHud();
   resize();
-  camera.position.set(0, 3.25, 6.15);
+  const pose = worldPose(0, 0, false);
+  const back = forwardOf(pose.yaw);
+  camera.position.set(pose.x - back.x * 3.05, 2.78, pose.z - back.z * 3.05);
+  state.camYaw = pose.yaw;
 }
 
 function showOver() {
@@ -1165,8 +1857,8 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (state.mode !== "play" || state.paused) return;
-  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") shiftLane(-1);
-  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") shiftLane(1);
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") steer(-1);
+  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") steer(1);
   else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W" || e.key === " " || e.key === "j" || e.key === "J") jump();
   else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S" || e.key === "r" || e.key === "R") roll();
   else return;
@@ -1248,7 +1940,7 @@ function endDragHaptic(cancelled) {
 }
 
 function actFromSwipe(dx, dy) {
-  if (Math.abs(dx) > Math.abs(dy)) shiftLane(dx > 0 ? 1 : -1);
+  if (Math.abs(dx) > Math.abs(dy)) steer(dx > 0 ? 1 : -1);
   else if (dy < 0) jump();
   else roll();
 }
@@ -1269,6 +1961,13 @@ function moveGesture(id, x, y) {
   actFromSwipe(dx, dy);
 }
 
+function releasePointer(id) {
+  if (!controlSurface || id == null) return;
+  try {
+    if (controlSurface.hasPointerCapture?.(id)) controlSurface.releasePointerCapture(id);
+  } catch (_) {}
+}
+
 function endGesture(id, x, y, cancelled) {
   if (!gesture || gesture.id !== id) return;
   const dx = x - gesture.x;
@@ -1276,6 +1975,7 @@ function endGesture(id, x, y, cancelled) {
   const dt = performance.now() - gesture.t;
   const acted = gesture.acted;
   gesture = null;
+  releasePointer(id);
   endDragHaptic(cancelled);
   if (cancelled || acted) return;
   if (state.mode !== "play" || state.paused) return;
@@ -1300,19 +2000,64 @@ function attachTapHaptic(el) {
 function onControlClick(el, handler) {
   if (!el) return;
   let lastClick = 0;
-  el.addEventListener("click", (e) => {
+  const run = (e) => {
     const now = performance.now();
     if (now - lastClick < 400) return;
     lastClick = now;
     handler(e);
+  };
+  el.addEventListener("click", run);
+  return run;
+}
+
+function onControlPress(el, handler) {
+  if (!el) return;
+  let lastAction = 0;
+  let lastPointer = 0;
+  const run = (e) => {
+    const now = performance.now();
+    if (now - lastAction < 400) return;
+    lastAction = now;
+    handler(e);
+  };
+  // iOS can drop the click that follows a swipe, including the click on the
+  // haptic switch inside Pause and mute. The pointer release still arrives.
+  // A delayed click after that release must not run the action twice.
+  el.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    lastPointer = performance.now();
+    run(e);
+  });
+  el.addEventListener("click", (e) => {
+    if (performance.now() - lastPointer < 800) return;
+    run(e);
   });
 }
 
 const controlSurface = hapticDrag || canvas;
 
+function hudButtonAt(x, y) {
+  if (state.mode !== "play" || !hud || hud.classList.contains("hidden")) return null;
+  for (const el of [pauseBtn, muteBtn]) {
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return el;
+  }
+  return null;
+}
+
 controlSurface.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "mouse" && e.button !== 0) return;
-  if (e.pointerType === "touch" && gesture) return;
+  // A swipe can keep pointer capture, so the next tap is delivered here
+  // instead of the Pause or mute button. Honor those buttons by position.
+  const hudButton = hudButtonAt(e.clientX, e.clientY);
+  if (hudButton) {
+    if (gesture) endGesture(gesture.id, gesture.x, gesture.y, true);
+    if (hudButton === pauseBtn) pauseGame();
+    else setMuted(!muted);
+    return;
+  }
+  if (gesture) endGesture(gesture.id, gesture.x, gesture.y, true);
   beginGesture(e.pointerId, e.clientX, e.clientY);
   try { controlSurface.setPointerCapture(e.pointerId); } catch (_) {}
 });
@@ -1321,9 +2066,14 @@ controlSurface.addEventListener("pointermove", (e) => {
 });
 controlSurface.addEventListener("pointerup", (e) => {
   endGesture(e.pointerId, e.clientX, e.clientY, false);
+  releasePointer(e.pointerId);
 });
 controlSurface.addEventListener("pointercancel", (e) => {
   endGesture(e.pointerId, e.clientX, e.clientY, true);
+  releasePointer(e.pointerId);
+});
+controlSurface.addEventListener("lostpointercapture", (e) => {
+  if (gesture && gesture.id === e.pointerId) endGesture(e.pointerId, e.clientX, e.clientY, true);
 });
 controlSurface.addEventListener("touchmove", (e) => {
   if (state.mode === "play" && !state.paused) e.preventDefault();
@@ -1344,8 +2094,8 @@ onControlClick(document.getElementById("btn-menu"), () => {
   resetRun();
   showTitle();
 });
-onControlClick(pauseBtn, pauseGame);
-onControlClick(muteBtn, () => setMuted(!muted));
+onControlPress(pauseBtn, pauseGame);
+onControlPress(muteBtn, () => setMuted(!muted));
 
 [
   "btn-play",
@@ -1373,12 +2123,17 @@ window.PounceGap = {
       mouse: state.mouse && {
         lane: state.mouse.lane,
         x: state.mouse.x,
-        z: state.mouse.z,
+        s: state.mouse.s,
+        z: state.mouse.s,
         y: state.mouse.y,
+        yaw: state.mouse.yaw,
+        committed: state.mouse.committed,
         jumping: state.mouse.jumping,
         rolling: state.mouse.rolling,
       },
-      cat: state.cat && { gap: state.cat.gap, z: state.cat.z },
+      cat: state.cat && { gap: state.cat.gap, s: state.cat.s, z: state.cat.s },
+      room: state.room,
+      turn: activeTurn() && { index: activeTurn().index, turn: activeTurn().turn, sCorner: activeTurn().sCorner },
       reason: state.reason,
       paused: state.paused,
       speed: state.speed,
@@ -1386,6 +2141,7 @@ window.PounceGap = {
   },
   startPlay,
   shiftLane,
+  steer,
   jump,
   roll,
   die,
@@ -1394,9 +2150,19 @@ window.PounceGap = {
   obstacles() {
     const list = [];
     for (const segment of state.segments.values()) {
-      for (const obstacle of segment.obstacles) list.push({ ...obstacle });
+      for (const obstacle of segment.obstacles) list.push({ ...obstacle, z: obstacle.s });
     }
-    return list.sort((a, b) => a.z - b.z);
+    return list.sort((a, b) => a.s - b.s);
+  },
+  path() {
+    return state.path.map((chunk) => ({
+      index: chunk.index,
+      kind: chunk.kind,
+      turn: chunk.turn,
+      room: chunk.room,
+      roomOut: chunk.roomOut,
+      sCorner: chunk.sCorner,
+    }));
   },
 };
 
@@ -1411,5 +2177,5 @@ resize();
 resetRun();
 showTitle();
 updateHud();
-camera.position.set(0, 3.4, 6.5);
+camera.position.set(0, 3.4, 8.2);
 requestAnimationFrame(frame);
