@@ -1,13 +1,13 @@
 {
   "name": "Pounce Gap",
   "short_name": "Pounce Gap",
-  "description": "Hop a mouse across busy lanes while a cat closes in from behind.",
+  "description": "Run a mouse down a house hallway while a cat chases from behind.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0f1b38",
-  "theme_color": "#1e3a8a",
+  "orientation": "portrait",
+  "background_color": "#f6ead8",
+  "theme_color": "#f6ead8",
   "icons": [
     {
       "src": "icons/icon-192.png",
